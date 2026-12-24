@@ -199,14 +199,21 @@ def test_release_site_layout_is_importable_and_wrapper_resolves_host(env):
     proc = subprocess.run([sys.executable, "-c", code, str(site)], cwd=str(env.tmp), capture_output=True, text=True, env={"PATH": os.environ.get("PATH", "")}, timeout=30)
     assert proc.returncode == 0, proc.stderr
     assert "comex-worker-cli" in proc.stdout
-    # Generated worker.py inserts COMEX_WORKER_SITE_DIR before importing; generated
-    # worker_service.py inserts the release site path before importing service_host.
     worker_src = (env.root / "worker.py").read_text()
     assert "COMEX_WORKER_SITE_DIR" in worker_src
-    wrapper_src = (env.root / "worker_service.py").read_text()
-    assert str(site) in wrapper_src and "sys.path.insert" in wrapper_src
+
+    wrapper_check = """
+import json
+import runpy
+import sys
+
+runpy.run_path(sys.argv[1], run_name="worker_service_import_test")
+host = sys.modules["comex_worker_cli.service_host"]
+print(json.dumps([sys.path[0], host.__file__]))
+"""
     wrapper_proc = subprocess.run(
-        [sys.executable, "-c", "import runpy, sys; sys.argv=['worker_service.py']; runpy.run_path(sys.argv[0], run_name='worker_service_import_test')", str(env.root / "worker_service.py")],
-        cwd=str(env.root), capture_output=True, text=True, env={"PATH": os.environ.get("PATH", "")}, timeout=30,
+        [sys.executable, "-I", "-c", wrapper_check, str(env.root / "worker_service.py")],
+        cwd=str(env.root), capture_output=True, text=True, timeout=30,
     )
     assert wrapper_proc.returncode == 0, wrapper_proc.stderr
+    assert json.loads(wrapper_proc.stdout) == [str(site), str(site / "comex_worker_cli" / "service_host.py")]
