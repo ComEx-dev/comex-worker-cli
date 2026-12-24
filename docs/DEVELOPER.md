@@ -15,6 +15,8 @@
       runtime_assets/                 bundled worker.py, hashed dependencies lock
       schemas/                        probe input/output JSON schemas
     tests/                            offline suite + tests/fakes.py
+    tests/test_portable_cli.py        non-Windows read-only boundary and CLI behavior
+    tests/test_e2e_install.py         real wheel/venv install and installed CLI commands
     tests/test_windows_markers.py     real Windows-only tests (-m windows)
     tests/staging/                    staging-marked queue test (-m staging)
     scripts/                          release build, wheelhouse, evidence, staging acceptance
@@ -41,11 +43,14 @@ The fake gateway is `tests/test_runtime_worker.py` (`httpx.MockTransport`); the 
 
 Non-admin agents can inspect sanitized status, validation, diagnostics, bounded logs and plans. Mutations without `--apply` return a plan; forced ownership takeover is refused. Passwords come only from hidden prompt, `--password-stdin` or a private `--password-file`/`--account-password-file` reference; `--no-input` fails closed. Prefer gMSA accounts (`$` suffix), which need no password.
 
+On Linux/macOS the non-Windows `System` boundary supports read-only discovery, validation, diagnostics, Docker checks, exports, logs and plans. Host mutations (`init`, `auth`, `run`, `runtime rollback/prune`, `secrets remove`) require x64 Windows and fail closed with `E_NOT_WINDOWS`; DPAPI, ACLs and SCM are unchanged.
+
 ## Tests and CI
 
 - Offline suite: `PYTHONPATH=src:tests .venv/bin/python -m pytest -q -m "not windows and not staging"`.
 - Windows: `python -m pytest -q -m windows` on a real x64 Windows host (DPAPI, ACL, Job Object, SCM read, service host, `TaskHandler` spawn import/listener pickling).
 - Staging: `python -m pytest -q -m staging` or `scripts/staging_queue_acceptance.py` against an isolated staging queue/approved window. No production queue.
+- Install e2e: `COMEX_E2E=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -q tests/test_e2e_install.py`. It builds the wheel, builds a host wheelhouse from `requirements-cli.lock`, creates a fresh venv, installs with `--no-index --require-hashes`, and runs the installed `worker`/`comex-worker` commands. It needs network to download pinned wheels unless `COMEX_E2E_WHEELHOUSE` points to an existing wheelhouse.
 - Build: `python scripts/build_release.py --out-dir dist`. Evidence: `scripts/record_release_evidence.py`.
 
 ## Agent discovery

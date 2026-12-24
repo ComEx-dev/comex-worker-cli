@@ -353,6 +353,10 @@ def op_status_all(ctx: OperationContext, args: dict[str, Any]) -> CommandResult:
         visibility["scm_available"] = False
         visibility["scm_error"] = ErrorCode.SERVICE_INACCESSIBLE.value
         visibility["complete"] = False
+    except WorkerError as exc:
+        visibility["scm_available"] = False
+        visibility["scm_error"] = exc.code.value
+        visibility["complete"] = False
     except Exception:
         visibility["scm_available"] = False
         visibility["scm_error"] = ErrorCode.SERVICE_OPERATION_FAILED.value

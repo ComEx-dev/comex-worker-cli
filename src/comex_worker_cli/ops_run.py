@@ -221,7 +221,7 @@ def _apply_run_install(ctx: OperationContext, resolved: Resolved, args: dict[str
         "image_path": config.service.image_path,
         "service_account": config.service.account,
     }
-    record = query_service(ctx, resolved.service_name)
+    record = query_service(ctx, resolved.service_name) if ctx.system.is_windows_x64() else None
     if record is not None:
         mismatches = _assert_identity(fields, record, system=ctx.system)
         changed = False

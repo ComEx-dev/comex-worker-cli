@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 CLI_VERSION = "0.1.0"
 RESULT_SCHEMA_VERSION = 1
 CONFIG_SCHEMA_VERSION = 1
@@ -15,8 +18,18 @@ FIXED_TASK_TYPE = "comex_sql_probe"
 FIXED_GATEWAY_REALM = "ComEx worker"
 FIXED_SQL_DRIVER = "ODBC Driver 18 for SQL Server"
 
-DEFAULT_ROOT = r"C:\ComEx\ConductorWorker"
-DEFAULT_CA_BUNDLE = r"C:\ComEx\trust\approved-ca-bundle.pem"
+def default_root() -> str:
+    if sys.platform == "win32":
+        return r"C:\ComEx\ConductorWorker"
+    return str(Path.home() / ".comex" / "ConductorWorker")
+
+def default_ca_bundle() -> str:
+    if sys.platform == "win32":
+        return r"C:\ComEx\trust\approved-ca-bundle.pem"
+    return str(Path.home() / ".comex" / "trust" / "approved-ca-bundle.pem")
+
+DEFAULT_ROOT = default_root()
+DEFAULT_CA_BUNDLE = default_ca_bundle()
 DEFAULT_INSTANCE = "default"
 SERVICE_PREFIX = "ComexConductorWorker"
 DEFAULT_SERVICE_NAME = "ComexConductorWorker"

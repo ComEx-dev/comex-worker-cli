@@ -1,6 +1,6 @@
 # comex-worker-cli
 
-Implementation of the `worker` CLI and Windows service runtime that manages ComEx Conductor OSS workers for `comex_sql_probe` on approved corporate Windows x64 hosts. The original design record is kept in `docs/design.md` with implementation decisions appended.
+Implementation of the `worker` CLI and Windows service runtime that manages ComEx Conductor OSS workers for `comex_sql_probe` on approved corporate Windows x64 hosts. The CLI itself installs and runs its read-only, planning and discovery commands on Windows, Linux and macOS; host-mutating commands remain Windows x64 only. The original design record is kept in `docs/design.md` with implementation decisions appended.
 
 ## Status
 
@@ -14,12 +14,23 @@ Implemented in this repository: CLI, hardened SDK runtime, Windows service host/
 
 Public release installer and hash-checked wheelhouse. See [Installation](docs/INSTALLATION.md).
 
+### Install (Linux/macOS, CPython 3.12)
+
+The wheel is pure Python and `requirements-cli.lock` marks `pywin32` as Windows-only. Install from a local hashed wheelhouse:
+
+    python3.12 -m venv .venv
+    .venv/bin/python -m pip install --no-index --find-links <wheelhouse> --only-binary=:all: --require-hashes --no-deps -r requirements-cli.lock
+    .venv/bin/python -m pip install --no-index --find-links <wheelhouse> --only-binary=:all: --require-hashes --no-deps <hash-pinned-cli-requirement>
+
+See [Installation](docs/INSTALLATION.md) for the wheel hash requirement and supported commands. `worker init/auth/run` mutations return `E_NOT_WINDOWS` on non-Windows hosts.
+
 ### Develop
 
     uv venv --python 3.12 .venv
     uv pip install --python .venv/bin/python -e ".[dev,worker]"
     PYTHONPATH=src:tests .venv/bin/python -m pytest -q
     .venv/bin/python scripts/build_release.py --out-dir dist
+    COMEX_E2E=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -q tests/test_e2e_install.py
 
 Inspect the agent contract: `worker commands --json` (or `python -m comex_worker_cli`). Build tooling and tests never require elevation or production access.
 

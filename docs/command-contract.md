@@ -6,6 +6,8 @@ Version: schema_version = 1, command_schema_version = 1. Source of truth: src/co
 
 HTTP-free commands accept these anywhere in argv (pre-scanned before argparse): --root DIR, --json, --jsonl, --no-input, --version, --help. --json and --jsonl are mutually exclusive. --json output is exactly one UTF-8 JSON object followed by one newline, including errors; stderr is not used for machine errors. --jsonl emits one independently parseable JSON record per line; logs streaming uses it, and run logs --follow requires --jsonl (not --json).
 
+`--root` defaults to `C:\ComEx\ConductorWorker` on Windows and `~/.comex/ConductorWorker` on Linux/macOS. Read-only discovery, validation, diagnostics, Docker checks, logs, exports and plans run on non-Windows hosts; host-mutating commands require x64 Windows and return `E_NOT_WINDOWS`.
+
 ## Envelope
 
     {

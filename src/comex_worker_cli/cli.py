@@ -50,7 +50,7 @@ class GlobalOptions:
 
 MUTATION_EPILOG = """Examples:
   worker init --instance win-sql-02 --sql-host sql.hecvncomex.com --sql-database Comex --apply
-  worker auth --worker-id win-sql-03 --password-file C:\\ComEx\\secrets\\worker-pass.txt --apply
+  worker auth --worker-id win-sql-03 --password-file <approved-secret-file> --apply
   worker run --instance win-sql-02 --account "CORP\\svc-conductor-worker" --password-stdin --apply
   worker run status --json
   worker run status --all --policy desired --json
@@ -60,6 +60,7 @@ MUTATION_EPILOG = """Examples:
   worker commands --json
 
 Global options (accepted anywhere): --root DIR, --json, --jsonl, --no-input, --version, --help
+Host-mutating commands require x64 Windows; read-only discovery, diagnostics, plans and logs run on any OS.
 Exit codes: 0 success/no-op, 1 operation/readiness failure, 2 usage/local precondition failure.
 PowerShell exit-code example: worker run status --json | Out-Host; $code = $LASTEXITCODE; if ($code -ne 0) { exit $code }
 Mutating commands require --apply; without it (or with worker plan <mutation>) they return a side-effect-free plan.
@@ -68,7 +69,7 @@ Mutating commands require --apply; without it (or with worker plan <mutation>) t
 
 def _add_global_parent() -> argparse.ArgumentParser:
     parent = CliParser(add_help=False)
-    parent.add_argument("--root", default=DEFAULT_ROOT, help="Install/config root (default C:\\ComEx\\ConductorWorker).")
+    parent.add_argument("--root", default=DEFAULT_ROOT, help=f"Install/config root (default {DEFAULT_ROOT}).")
     parent.add_argument("--json", action="store_true", help="Emit one JSON object on stdout.")
     parent.add_argument("--jsonl", action="store_true", help="Emit JSON Lines records.")
     parent.add_argument("--no-input", action="store_true", help="Fail closed instead of prompting.")
@@ -95,7 +96,7 @@ def build_parser() -> CliParser:
     gp = _add_global_parent()
     parser = CliParser(
         prog="worker",
-        description="ComEx Conductor OSS worker CLI (hardened Windows lifecycle, credentials, diagnostics and agent contract).",
+        description="ComEx Conductor OSS worker CLI (Windows service lifecycle, credentials, diagnostics and portable read-only commands).",
         epilog=MUTATION_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         parents=[gp],
@@ -300,24 +301,24 @@ def _completion_script(shell: str) -> str:
     if shell == "bash":
         brace = "{COMP_WORDS[COMP_CWORD]}"
         return (
-            "_worker_completions() {\\n"
-            "  local cur=\"$" + brace + "\"\\n"
-            "  COMPREPLY=( $(compgen -W \"" + cmd_list + "\" -- \"$cur\") )\\n"
-            "}\\n"
-            "complete -F _worker_completions worker comex-worker\\n"
+            "_worker_completions() {\n"
+            "  local cur=\"$" + brace + "\"\n"
+            "  COMPREPLY=( $(compgen -W \"" + cmd_list + "\" -- \"$cur\") )\n"
+            "}\n"
+            "complete -F _worker_completions worker comex-worker\n"
         )
     if shell == "zsh":
-        return "#compdef worker comex-worker\\n_arguments '1:command:(" + cmd_list + ")'\\n"
+        return "#compdef worker comex-worker\n_arguments '1:command:(" + cmd_list + ")'\n"
     if shell == "fish":
-        return "complete -c worker -f -a \"" + cmd_list + "\"\\ncomplete -c comex-worker -f -a \"" + cmd_list + "\"\\n"
+        return "complete -c worker -f -a \"" + cmd_list + "\"\ncomplete -c comex-worker -f -a \"" + cmd_list + "\"\n"
     if shell == "powershell":
         quoted = ",".join("'" + c + "'" for c in commands)
         return (
-            "Register-ArgumentCompleter -Native -CommandName worker,comex-worker -ScriptBlock {\\n"
-            "    param($wordToComplete, $commandAst, $cursorPosition)\\n"
-            "    $commands = @(" + quoted + ") | Where-Object { $_ -like \"$wordToComplete*\" }\\n"
-            "    $commands | ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }\\n"
-            "}\\n"
+            "Register-ArgumentCompleter -Native -CommandName worker,comex-worker -ScriptBlock {\n"
+            "    param($wordToComplete, $commandAst, $cursorPosition)\n"
+            "    $commands = @(" + quoted + ") | Where-Object { $_ -like \"$wordToComplete*\" }\n"
+            "    $commands | ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }\n"
+            "}\n"
         )
     raise WorkerError(ErrorCode.USAGE, "Unsupported completion shell.")
 

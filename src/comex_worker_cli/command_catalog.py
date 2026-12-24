@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from .limits import CLI_VERSION, COMMAND_SCHEMA_VERSION, RESULT_SCHEMA_VERSION
+from .limits import CLI_VERSION, COMMAND_SCHEMA_VERSION, DEFAULT_ROOT, RESULT_SCHEMA_VERSION
 
 GLOBAL_OPTIONS = [
-    {"name": "root", "flags": ["--root"], "type": "path", "default": r"C:\\ComEx\\ConductorWorker", "description": "Install/config root; shared by all instances."},
+    {"name": "root", "flags": ["--root"], "type": "path", "default": DEFAULT_ROOT, "description": "Install/config root; shared by all instances."},
     {"name": "json", "flags": ["--json"], "type": "boolean", "description": "Emit exactly one UTF-8 JSON object on stdout (including errors)."},
     {"name": "jsonl", "flags": ["--jsonl"], "type": "boolean", "description": "Emit one JSON record per line for streaming commands (logs --follow)."},
     {"name": "no_input", "flags": ["--no-input"], "type": "boolean", "description": "Fail closed with a stable precondition error instead of prompting."},

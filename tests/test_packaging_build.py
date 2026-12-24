@@ -27,7 +27,23 @@ def test_locks_are_hashed_and_pinned():
     cli_lock = (ROOT / "requirements-cli.lock").read_text()
     for pin in ("httpx==0.29.0", "pywin32==312"):
         assert pin in cli_lock
+    assert 'pywin32==312 ; sys_platform == "win32"' in cli_lock
     assert cli_lock.count("--hash=sha256:") >= 8
+
+def test_wheelhouse_platform_and_markers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    spec = importlib.util.spec_from_file_location("build_wheelhouse", ROOT / "scripts" / "build_wheelhouse.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    pins = {name: (version, hashes, marker) for name, version, hashes, marker in module.parse_lock(ROOT / "requirements-cli.lock")}
+    marker = pins["pywin32"][2]
+    assert "sys_platform" in marker
+    assert module.marker_allows(marker, "win_amd64") is True
+    assert module.marker_allows(marker, "linux") is False
+    assert module.suitable("httpx-0.29.0-py3-none-any.whl", "linux") is True
+    assert module.suitable("pywin32-312-cp312-cp312-win_amd64.whl", "win_amd64") is True
+    assert module.suitable("pywin32-312-cp312-cp312-win_amd64.whl", "linux") is False
+    monkeypatch.setattr(module.platform, "machine", lambda: "x86_64")
+    assert module.suitable("pyodbc-5.5.0-cp312-cp312-linux_x86_64.whl", "linux") is True
 
 
 def test_production_wheel_builds_verifies_and_rejects_test_targets(tmp_path: Path):

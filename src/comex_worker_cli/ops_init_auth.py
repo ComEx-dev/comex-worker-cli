@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from .bundle import render_service_wrapper, worker_script_bytes
+from .bundle import instance_service_class_string, render_service_wrapper, worker_script_bytes
 from .config import (
     InstanceConfig,
     NetworkConfig,
@@ -95,7 +95,7 @@ def op_init(ctx: OperationContext, args: dict[str, Any]) -> CommandResult:
         existing_fields = {
             "service_name": existing_config.service.name,
             "install_id": existing_config.service.install_id,
-            "python_class": existing_config.service.python_class or f"{instance_dir}\\worker_service.WorkerService",
+            "python_class": existing_config.service.python_class or instance_service_class_string(existing_config),
             "image_path": existing_config.service.image_path,
             "service_account": existing_config.service.account,
         }
@@ -107,7 +107,7 @@ def op_init(ctx: OperationContext, args: dict[str, Any]) -> CommandResult:
             "image_path": public.get("image_path"),
             "service_account": public.get("service_account"),
         }
-    record = query_service(ctx, resolved.service_name)
+    record = query_service(ctx, resolved.service_name) if ctx.system.is_windows_x64() else None
     if record is not None:
         if not existing_fields:
             raise WorkerError(

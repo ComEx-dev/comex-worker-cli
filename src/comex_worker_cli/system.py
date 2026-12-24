@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import getpass
+import os
+import platform
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -106,16 +109,26 @@ class UnsupportedSystem:
     """Non-Windows host: read-only discovery works; host mutations fail closed."""
 
     def info(self) -> SystemInfo:
-        return SystemInfo(sys.platform, getattr(sys, "platform", ""), tuple(sys.version_info[:3]), False, "", False)
+        try:
+            user = getpass.getuser()
+        except Exception:
+            user = ""
+        return SystemInfo(sys.platform, platform.machine(), tuple(sys.version_info[:3]), self.is_elevated(), user, self.is_terminal())
 
     def is_windows_x64(self) -> bool:
         return False
 
     def is_elevated(self) -> bool:
-        return False
+        try:
+            return bool(os.geteuid() == 0)
+        except Exception:
+            return False
 
     def current_user(self) -> str:
-        return ""
+        try:
+            return getpass.getuser()
+        except Exception:
+            return ""
 
     def boot_id(self) -> str:
         return "unsupported"
@@ -126,7 +139,10 @@ class UnsupportedSystem:
         return utc_now_iso()
 
     def is_terminal(self) -> bool:
-        return sys.stdin.isatty() if hasattr(sys.stdin, "isatty") else False
+        try:
+            return bool(sys.stdin.isatty() and sys.stdout.isatty())
+        except Exception:
+            return False
 
     def _fail(self) -> WorkerError:
         return WorkerError(ErrorCode.NOT_WINDOWS, "This operation requires an approved x64 Windows host.")
@@ -135,19 +151,32 @@ class UnsupportedSystem:
         raise self._fail()
 
     def read_stdin_line(self) -> str | None:
-        raise self._fail()
+        try:
+            line = sys.stdin.readline()
+        except Exception:
+            return None
+        if line == "":
+            return None
+        return line.rstrip("\r\n")
 
     def odbc_drivers(self) -> set[str]:
         return set()
 
     def canonicalize_root(self, text: str) -> Path:
-        raise self._fail()
+        if not isinstance(text, str) or not text.strip() or "\x00" in text:
+            raise WorkerError(ErrorCode.INVALID_INPUT, "Root path is empty or contains invalid characters.")
+        path = Path(text).expanduser()
+        if not path.is_absolute():
+            raise WorkerError(ErrorCode.INVALID_INPUT, "Root path must be absolute.")
+        return path.resolve(strict=False)
 
     def canonicalize_path(self, text: str) -> Path:
-        raise self._fail()
+        return Path(text).resolve(strict=False)
 
     def lock(self, path: Path, timeout: float = 30.0):
-        raise self._fail()
+        from .fs import FileLock
+
+        return FileLock(path, timeout=timeout)
 
     def restrict_acl(self, path: Path, kind: AclKind) -> None:
         raise self._fail()
@@ -168,10 +197,34 @@ class UnsupportedSystem:
         raise self._fail()
 
     def locate_python_for_release(self, release_dir: Path) -> Path:
-        raise self._fail()
+        candidate = Path(release_dir) / ".venv" / "bin" / "python"
+        if not candidate.is_file():
+            raise WorkerError(ErrorCode.RUNTIME_NOT_FOUND, "Release Python interpreter is missing.")
+        return candidate
 
     def run_subprocess(self, args: list[str], *, timeout: float, env=None, cwd=None) -> SubprocessResult:
-        raise self._fail()
+        import subprocess
+
+        try:
+            proc = subprocess.run(
+                args,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+                shell=False,
+                env=env,
+                cwd=cwd,
+                check=False,
+            )
+            return SubprocessResult(proc.returncode, proc.stdout[:65536], proc.stderr[:65536], False)
+        except subprocess.TimeoutExpired as exc:
+            out = exc.stdout if isinstance(exc.stdout, str) else ""
+            err = exc.stderr if isinstance(exc.stderr, str) else ""
+            return SubprocessResult(124, out[:65536], err[:65536], True)
+        except OSError:
+            return SubprocessResult(127, "", "", False)
 
     def spawn_worker(self, args: list[str], *, env: dict[str, str], cwd: str) -> Any:
         raise self._fail()
@@ -180,7 +233,12 @@ class UnsupportedSystem:
         raise self._fail()
 
     def get_proxies(self) -> dict[str, str]:
-        return {}
+        try:
+            import urllib.request
+
+            return {str(k): str(v) for k, v in urllib.request.getproxies().items()}
+        except Exception:
+            return {}
 
     def resolve_service_account_sid(self, account: str) -> str:
         raise self._fail()

@@ -95,7 +95,7 @@ def _dist_info_files(manifest: dict) -> dict[str, bytes]:
         "Metadata-Version: 2.1\n"
         f"Name: {DIST_NAME}\n"
         f"Version: {VERSION}\n"
-        "Summary: ComEx Conductor OSS worker CLI for approved Windows hosts\n"
+        "Summary: ComEx Conductor OSS worker CLI (Windows service host; portable read-only commands)\n"
         "Requires-Python: >=3.12,<3.13\n"
         "Requires-Dist: httpx==0.29.0\n"
         "Requires-Dist: pywin32==312; sys_platform == 'win32'\n"

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "comex-worker-cli"
 version = "0.1.0"
-description = "ComEx Conductor OSS worker CLI for approved Windows hosts"
+description = "ComEx Conductor OSS worker CLI (Windows service host; portable read-only commands)"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = {text = "MIT"}
@@ -45,4 +45,5 @@ markers = [
   "windows: tests that require a real Windows host (SCM, DPAPI, ACL, Job Object)",
   "staging: tests that require the real corporate staging Conductor/gateway",
   "offline: deterministic offline contract tests",
+  "e2e: real installation and CLI command tests in a fresh venv",
 ]

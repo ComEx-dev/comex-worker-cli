@@ -8,6 +8,23 @@ Run from an elevated PowerShell. The installer fetches the latest GitHub release
 
 Prerequisites: Windows x64; 64-bit CPython 3.12 (`py -3.12`); elevated PowerShell; HTTPS access to GitHub release assets. `.github/workflows/release.yml` publishes the wheel, `wheelhouse.zip`, `install.ps1`, `requirements-cli.lock` and `SHA256SUMS` on `v*` tag push or release publish. Public installation covers the CLI only; continue with the approved route/CA configuration.
 
+## Portable CLI install (Linux/macOS, CPython 3.12)
+
+The production wheel is `py3-none-any`; `requirements-cli.lock` marks `pywin32==312` with `sys_platform == "win32"`, so the same hashed lock installs on POSIX without pywin32. Build the wheel and a host wheelhouse with pinned hashes (or reuse the release wheelhouse, which contains the pure wheels and CLI wheel):
+
+    python3.12 scripts/build_release.py --out-dir dist
+    python3.12 scripts/build_wheelhouse.py --lock requirements-cli.lock --platform host --out dist/wheelhouse
+    cp dist/comex_worker_cli-0.1.0-py3-none-any.whl dist/wheelhouse/
+    python3.12 -m venv .venv
+    .venv/bin/python -m pip install --disable-pip-version-check --no-index --find-links dist/wheelhouse --only-binary=:all: --require-hashes --no-deps -r requirements-cli.lock
+    hash=$(.venv/bin/python -c "import hashlib; print(hashlib.sha256(open('dist/comex_worker_cli-0.1.0-py3-none-any.whl', 'rb').read()).hexdigest())")
+    printf 'comex-worker-cli==0.1.0 --hash=sha256:%s\n' "$hash" > cli-requirement.txt
+    .venv/bin/python -m pip install --disable-pip-version-check --no-index --find-links dist/wheelhouse --only-binary=:all: --require-hashes --no-deps -r cli-requirement.txt
+    .venv/bin/python -m pip check
+    .venv/bin/worker --version
+
+`build_wheelhouse.py` accepts `--platform win_amd64|linux|macosx|host` (default `win_amd64` for the Windows release asset). On POSIX, read-only discovery/validation/diagnostics/plans work; `init`, `auth`, `run` and other host mutations fail closed with `E_NOT_WINDOWS` because they use Windows DPAPI, ACLs and SCM. `COMEX_E2E=1` runs the real installation and command tests in `tests/test_e2e_install.py`.
+
 ## Pinned CLI install from one approved source
 
 Worker and CLI dependencies have hashed locks: requirements-cli.lock (httpx==0.29.0, transitive pure wheels, pywin32==312 win_amd64 cp312) and src/comex_worker_cli/runtime_assets/requirements-worker.lock (conductor-python==2.1.0, pyodbc==5.5.0, httpx==0.29.0, pywin32==312 and full transitive closure with hashes). CPython is pinned to x64 3.12 (deployments use py -3.12); wheel coverage is checked in tests.

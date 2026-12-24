@@ -58,4 +58,4 @@ def generated_file_hashes(config: InstanceConfig) -> dict[str, str]:
 
 
 def instance_service_class_string(config: InstanceConfig) -> str:
-    return f"{config.instance_dir}\\worker_service.WorkerService"
+    return str(Path(config.instance_dir) / "worker_service.WorkerService")
