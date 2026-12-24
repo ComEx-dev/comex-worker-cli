@@ -28,6 +28,30 @@ class WindowsSystem:
     def __init__(self) -> None:
         self._scm = None
 
+    def open_log_follow(self, path: Path):
+        import msvcrt
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = kernel.CreateFileW
+        create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                           wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        create.restype = wintypes.HANDLE
+        generic_read = 0x80000000
+        share_read_write_delete = 0x1 | 0x2 | 0x4
+        open_existing = 3
+        normal_attributes = 0x80
+        handle = create(str(path), generic_read, share_read_write_delete, None, open_existing, normal_attributes, None)
+        if handle == wintypes.HANDLE(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+        except Exception:
+            kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+            kernel.CloseHandle(handle)
+            raise
+        return os.fdopen(fd, "rb")
+
     def info(self) -> SystemInfo:
         terminal = bool(getattr(sys.stdin, "isatty", lambda: False)() and getattr(sys.stdout, "isatty", lambda: False)())
         return SystemInfo(
