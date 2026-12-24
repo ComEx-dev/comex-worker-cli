@@ -40,7 +40,7 @@ comex_worker_cli = ["runtime_assets/*", "schemas/*.json", "release_manifest.json
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra --strict-markers --basetemp=.tmp/pytest"
+addopts = "-ra --strict-markers"
 markers = [
   "windows: tests that require a real Windows host (SCM, DPAPI, ACL, Job Object)",
   "staging: tests that require the real corporate staging Conductor/gateway",
