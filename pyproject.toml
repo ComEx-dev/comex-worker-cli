@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "ComEx Conductor OSS worker CLI for approved Windows hosts"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-license = {text = "Proprietary"}
+license = {text = "MIT"}
 dependencies = [
   "httpx==0.29.0",
   "pywin32==312; sys_platform == 'win32'",

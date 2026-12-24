@@ -1,5 +1,13 @@
 # Installation and restricted network (W13)
 
+## Public release install (Windows x64, CPython 3.12)
+
+    curl.exe -fsSL https://github.com/ComEx-dev/comex-worker-cli/releases/latest/download/install.ps1 | powershell.exe -NoProfile -ExecutionPolicy Bypass -File -
+
+Run from an elevated PowerShell. The installer fetches the latest GitHub release assets (`SHA256SUMS`, `wheelhouse.zip`, `requirements-cli.lock`), verifies hashes, extracts the pinned wheelhouse, and installs with `--no-index --find-links <wheelhouse> --only-binary=:all: --require-hashes --no-deps` (no package index is contacted). It runs `pip check`, imports `comex_worker_cli` and `httpx`, and checks `worker --version`.
+
+Prerequisites: Windows x64; 64-bit CPython 3.12 (`py -3.12`); elevated PowerShell; HTTPS access to GitHub release assets. `.github/workflows/release.yml` publishes the wheel, `wheelhouse.zip`, `install.ps1`, `requirements-cli.lock` and `SHA256SUMS` from a `v*` tag. Public installation covers the CLI only; continue with the approved route/CA configuration.
+
 ## Pinned CLI install from one approved source
 
 Worker and CLI dependencies have hashed locks: requirements-cli.lock (httpx==0.29.0, transitive pure wheels, pywin32==312 win_amd64 cp312) and src/comex_worker_cli/runtime_assets/requirements-worker.lock (conductor-python==2.1.0, pyodbc==5.5.0, httpx==0.29.0, pywin32==312 and full transitive closure with hashes). CPython is pinned to x64 3.12 (deployments use py -3.12); wheel coverage is checked in tests.

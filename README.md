@@ -8,6 +8,14 @@ Implemented in this repository: CLI, hardened SDK runtime, Windows service host/
 
 ## Quick start
 
+### Install (Windows x64, CPython 3.12, elevated PowerShell)
+
+    curl.exe -fsSL https://github.com/ComEx-dev/comex-worker-cli/releases/latest/download/install.ps1 | powershell.exe -NoProfile -ExecutionPolicy Bypass -File -
+
+Public release installer and hash-checked wheelhouse. See [Installation](docs/INSTALLATION.md).
+
+### Develop
+
     uv venv --python 3.12 .venv
     uv pip install --python .venv/bin/python -e ".[dev,worker]"
     PYTHONPATH=src:tests .venv/bin/python -m pytest -q

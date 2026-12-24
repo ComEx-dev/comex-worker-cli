@@ -22,8 +22,17 @@ $installArgs = @(
 )
 & $pythonExe @pythonArgs @installArgs
 if ($LASTEXITCODE -ne 0) { throw "CLI install failed (public fallback refused)." }
-& $pythonExe @pythonArgs -m pip install --disable-pip-version-check --no-index --find-links $Wheelhouse --only-binary=:all: --require-hashes --no-deps "comex-worker-cli==0.1.0"
-if ($LASTEXITCODE -ne 0) { throw "comex-worker-cli wheel install failed." }
+$cliWheel = Get-ChildItem -LiteralPath $Wheelhouse -Filter "comex_worker_cli-*.whl" | Select-Object -First 1
+if ($null -eq $cliWheel) { throw "comex-worker-cli wheel not found in wheelhouse." }
+$cliHash = (Get-FileHash -LiteralPath $cliWheel.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+$cliRequirement = Join-Path ([IO.Path]::GetTempPath()) ("comex-worker-requirement-" + [Guid]::NewGuid().ToString("N") + ".txt")
+try {
+  Set-Content -LiteralPath $cliRequirement -Value "comex-worker-cli==0.1.0 --hash=sha256:$cliHash" -Encoding ASCII
+  & $pythonExe @pythonArgs -m pip install --disable-pip-version-check --no-index --find-links $Wheelhouse --only-binary=:all: --require-hashes --no-deps -r $cliRequirement
+  if ($LASTEXITCODE -ne 0) { throw "comex-worker-cli wheel install failed." }
+} finally {
+  Remove-Item -LiteralPath $cliRequirement -Force -ErrorAction SilentlyContinue
+}
 & $pythonExe @pythonArgs -m pip check
 if ($LASTEXITCODE -ne 0) { throw "pip check failed." }
 & $pythonExe @pythonArgs -c "import comex_worker_cli, httpx; print('imports ok')"
