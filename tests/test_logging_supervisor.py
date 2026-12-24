@@ -166,6 +166,22 @@ def _setup_service(env):
     return env
 
 
+class _SupervisorProcess(FakeProcess):
+    def __init__(self, pid: int, **kwargs):
+        super().__init__(pid, **kwargs)
+        self.entered_poll_loop = threading.Event()
+
+    def poll(self) -> int | None:
+        self.entered_poll_loop.set()
+        return super().poll()
+
+    def assert_running(self, instance_dir: Path) -> None:
+        # Reading sooner can block the supervisor's atomic replacement on Windows.
+        assert self.entered_poll_loop.wait(timeout=5), f"{instance_dir.name} never reached the poll loop"
+        state = read_service_state(instance_dir)
+        assert state is not None and state["state"] == "running", state
+
+
 def _start_supervisor(
     env,
     *,
@@ -180,20 +196,19 @@ def _start_supervisor(
     stop_event=None,
 ):
     instance_dir = env.root
-    holder = {}
+    process = _SupervisorProcess(pid=5001, stdout_bytes=stdout_bytes, exit_code=exit_code, hang_on_stop=hang_on_stop)
+    if stdout_stream is not None:
+        process.stdout = stdout_stream
+    holder = {"p": process}
     stop_event = stop_event or threading.Event()
 
     def process_factory(args, envv, cwd):
-        p = FakeProcess(pid=5001, stdout_bytes=stdout_bytes, exit_code=exit_code, hang_on_stop=hang_on_stop)
-        if stdout_stream is not None:
-            p.stdout = stdout_stream
-        holder["p"] = p
         if on_spawn is not None:
-            on_spawn(p)
-        return p
+            on_spawn(process)
+        return process
     def job_factory():
         j = FakeJob()
-        j.process = holder.get("p")
+        j.process = process
         j.fail_assign = job_fail
         holder["j"] = j
         return j
@@ -210,9 +225,6 @@ def _start_supervisor(
     result = {}
     thread = threading.Thread(target=lambda: result.__setitem__("code", supervisor.run(stop_event)), daemon=True)
     thread.start()
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and "p" not in holder and "j" not in holder:
-        time.sleep(0.01)
     return supervisor, thread, stop_event, result, holder
 
 
@@ -221,24 +233,19 @@ def test_supervisor_clean_stop_containment_and_no_secret_leak(env):
     good = {"schema_version": 1, "event_id": "b" * 32, "timestamp": "2026-12-24T00:00:00Z", "level": "info", "event": "worker_ready", "instance": "default", "boot_id": "boot-test-1", "pid": 1}
     stdout = (PROTOCOL_PREFIX + json.dumps(good) + "\n").encode() + b"raw secret123 CHILD_SECRET_MARKER\n"
     supervisor, thread, stop_event, result, holder = _start_supervisor(env, stdout_bytes=stdout)
-    # Wait for running state
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and read_service_state(env.root) is None:
-        time.sleep(0.01)
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and read_service_state(env.root)["state"] != "running":
-        time.sleep(0.01)
-    assert read_service_state(env.root)["state"] == "running"
-    spawn = env.system.spawn_calls[-1]
-    assert spawn["args"][1] == "-I" and spawn["args"][2] == "-u"
-    assert spawn["env"]["CONDUCTOR_HTTP2_ENABLED"] == "false"
-    assert spawn["env"]["COMEX_WORKER_USER"] == "win-sql-03"
-    assert "CONDUCTOR_AUTH_KEY" not in spawn["env"] and "COMEX_OTHER" not in spawn["env"]
-    assert "COMEX_WORKER_SITE_DIR" in spawn["env"]
-    job = holder["j"]
-    assert job.assigned == [5001]
-    stop_event.set()
-    thread.join(timeout=5)
+    try:
+        holder["p"].assert_running(env.root)
+        spawn = env.system.spawn_calls[-1]
+        assert spawn["args"][1] == "-I" and spawn["args"][2] == "-u"
+        assert spawn["env"]["CONDUCTOR_HTTP2_ENABLED"] == "false"
+        assert spawn["env"]["COMEX_WORKER_USER"] == "win-sql-03"
+        assert "CONDUCTOR_AUTH_KEY" not in spawn["env"] and "COMEX_OTHER" not in spawn["env"]
+        assert "COMEX_WORKER_SITE_DIR" in spawn["env"]
+        job = holder["j"]
+        assert job.assigned == [5001]
+    finally:
+        stop_event.set()
+        thread.join(timeout=5)
     assert not thread.is_alive() and result["code"] == 0
     assert holder["p"].stop_requested is True and holder["p"].poll() == 0
     assert job.closed is True
@@ -247,6 +254,7 @@ def test_supervisor_clean_stop_containment_and_no_secret_leak(env):
     records = read_log_records(env.root / "logs" / "worker.log", max_lines=50)
     events = [r.get("event") for r in records]
     assert "service_started" in events and "service_stop_requested" in events and "service_stopped" in events
+    assert "worker_ready" in events and "child_output_suppressed" in events
     raw = (env.root / "logs" / "worker.log").read_text(encoding="utf-8")
     assert "secret123" not in raw and "CHILD_SECRET_MARKER" not in raw
     failure = FailureStore(env.root).load()
@@ -294,13 +302,12 @@ def test_supervisor_stop_with_silent_child_output_does_not_block(env):
 
     stream = SilentStream()
     supervisor, thread, stop_event, result, holder = _start_supervisor(env, stdout_stream=stream, stop_grace=0.05)
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and (read_service_state(env.root) or {}).get("state") != "running":
-        time.sleep(0.01)
-    assert read_service_state(env.root)["state"] == "running"
-    stop_event.set()
-    thread.join(timeout=4)
-    stream.release.set()
+    try:
+        holder["p"].assert_running(env.root)
+    finally:
+        stop_event.set()
+        thread.join(timeout=4)
+        stream.release.set()
     assert not thread.is_alive() and result["code"] == 0
     assert holder["p"].stop_requested is True and holder["j"].closed is True
     state = read_service_state(env.root)
@@ -333,13 +340,10 @@ def test_supervisor_stop_leaves_second_instance_running(env):
         env.init("--apply", instance=name)
         env.auth(worker_ids[name], "secret123", instance=name)
         env.install(instance=name)
-    processes = {}
+    processes = {name: _SupervisorProcess(pid=pid) for pid, name in enumerate(names, start=5101)}
 
     def process_factory(args, envv, cwd):
-        name = envv["COMEX_WORKER_INSTANCE"]
-        process = FakeProcess(pid=5101 if name == "alpha" else 5102)
-        processes[name] = process
-        return process
+        return processes[envv["COMEX_WORKER_INSTANCE"]]
 
     env.system.process_factory = process_factory
 
@@ -372,10 +376,7 @@ def test_supervisor_stop_leaves_second_instance_running(env):
     started = {name: start(name) for name in names}
     try:
         for name, (_supervisor, _thread, _stop, _result, _holder, instance_dir) in started.items():
-            deadline = time.monotonic() + 5
-            while time.monotonic() < deadline and (read_service_state(instance_dir) or {}).get("state") != "running":
-                time.sleep(0.01)
-            assert read_service_state(instance_dir)["state"] == "running", name
+            processes[name].assert_running(instance_dir)
         _sa, alpha_thread, alpha_stop, alpha_result, alpha_holder, alpha_dir = started["alpha"]
         _sb, beta_thread, beta_stop, beta_result, beta_holder, beta_dir = started["beta"]
         alpha_stop.set()
@@ -394,19 +395,18 @@ def test_supervisor_stop_leaves_second_instance_running(env):
     finally:
         for _supervisor, _thread, stop_event, _result, _holder, _instance_dir in started.values():
             stop_event.set()
+        for _supervisor, thread, _stop, _result, _holder, _instance_dir in started.values():
+            thread.join(timeout=5)
 
 
 def test_supervisor_stop_timeout_terminates_job_tree(env):
     _setup_service(env)
     supervisor, thread, stop_event, result, holder = _start_supervisor(env, hang_on_stop=True, stop_grace=0.05)
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and read_service_state(env.root) is None:
-        time.sleep(0.01)
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and read_service_state(env.root)["state"] != "running":
-        time.sleep(0.01)
-    stop_event.set()
-    thread.join(timeout=5)
+    try:
+        holder["p"].assert_running(env.root)
+    finally:
+        stop_event.set()
+        thread.join(timeout=5)
     assert not thread.is_alive() and result["code"] == 0
     job = holder["j"]
     assert job.terminated is True and job.closed is True
@@ -446,13 +446,12 @@ def test_supervisor_failure_classes_and_block_cap(env):
     env.ok(["run", "reset-failures", "--apply"])
     assert FailureStore(env.root).load()["blocked"] is False
     supervisor, thread, stop_event, result, holder = _start_supervisor(env)
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and read_service_state(env.root)["state"] != "running":
-        time.sleep(0.01)
-    assert read_service_state(env.root)["state"] == "running"
-    stop_event.set()
-    thread.join(timeout=5)
-    assert result["code"] == 0
+    try:
+        holder["p"].assert_running(env.root)
+    finally:
+        stop_event.set()
+        thread.join(timeout=5)
+    assert not thread.is_alive() and result["code"] == 0
 
 
 def test_supervisor_bad_config_and_job_assign_failure(env):
@@ -483,6 +482,7 @@ def test_supervisor_heartbeat_alerts_and_recovery(env):
     old = (datetime.now(timezone.utc) - timedelta(seconds=300)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     make_health_snapshot(env.root, heartbeat=old, poll_outcome="ok")
     supervisor, thread, stop_event, result, holder = _start_supervisor(env)
+    holder["p"].assert_running(env.root)
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         records = read_log_records(env.root / "logs" / "worker.log", max_lines=100)
