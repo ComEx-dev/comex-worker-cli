@@ -17,14 +17,17 @@ Evidence format (scripts/record_release_evidence.py): OS/platform/machine, Pytho
 
 - W02: approved Zscaler forwarding mode identification and service-identity cold boot/sign-out/reconnect checks; browser/redirect/TLS behavior at the real gateway.
 - W03: server-owner agreement on single-attempt lost poll/update reconciliation policy and measured staging timings.
+- W04: explicit stop-during-startup, stop-during-SQL, output-silence and no-second-instance-kill verification. Offline stop/timeout/Job-tree/v2-handoff tests and the Windows Job Object test pass, but those exact scenarios are not directly exercised.
 - W05: real Windows SCM install, reboot without login, failure classes, recovery schedule and clean reinstall under a dedicated service account. The hosted runner proves import, SCM read-only queries and TaskHandler spawn, not service lifecycle.
 - W07: SQL Server TLS/login/FQDN/read-only probe under the real service identity.
 - W08: ACL denial for ordinary users on the actual service tree and account-rotation grant removal. The hosted runner proves only DACL restrict/grant/revoke on one file.
 - W09: Event Viewer and real log sinks with real SDK errors; offline tests cover allowlisted events and sanitization on disk/stdout/JSON/export.
+- W10: repeatable unattended run using available real service credentials. Offline --no-input, missing-input and password-file tests pass.
 - W13: clean restricted-network install from the approved wheelhouse and proxy/trust behavior.
 - W19: real network/SQL failure classification under the service identity.
 - W21: staging queue acceptance. Windows release-runner evidence JSON is now recorded above.
 - W22/W23: gateway scope/rotation/revocation and shared-queue takeover/redelivery measurements.
+- W24: queue-scope proof that only workers approved for the same logical target share the queue; deployment evidence depends on W22/W23.
 - W28: measured idle/busy polling cost with one and several workers and queue-wide alert thresholds.
 - W29: Docker CLI behavior against the deployed Windows Docker version.
 
