@@ -1,0 +1,35 @@
+name: staging-acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      worker_id:
+        description: Expected staging worker id
+        required: true
+      mode:
+        description: Acceptance mode
+        type: choice
+        options: [run, batch, guided-takeover]
+        default: run
+
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install harness dependency
+        run: python -m pip install httpx==0.29.0
+      - name: Run isolated staging queue acceptance (no production queue)
+        env:
+          COMEX_STAGING_CONTROL_URL: ${{ secrets.COMEX_STAGING_CONTROL_URL }}
+          COMEX_STAGING_DAGSTER_PASSWORD: ${{ secrets.COMEX_STAGING_DAGSTER_PASSWORD }}
+          COMEX_STAGING_CA: ${{ secrets.COMEX_STAGING_CA }}
+        run: |
+          args=(--mode "${{ inputs.mode }}" --expect-worker "${{ inputs.worker_id }}" --deadline 360)
+          if [ "${{ inputs.mode }}" = "guided-takeover" ]; then
+            args+=(--forbid-worker "${{ inputs.worker_id }}")
+          fi
+          python scripts/staging_queue_acceptance.py "${args[@]}"

@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "comex-worker-cli"
+version = "0.1.0"
+description = "ComEx Conductor OSS worker CLI for approved Windows hosts"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = {text = "Proprietary"}
+dependencies = [
+  "httpx==0.29.0",
+  "pywin32==312; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+worker = [
+  "conductor-python==2.1.0",
+  "pyodbc==5.5.0",
+  "httpx==0.29.0",
+  "pywin32==312; sys_platform == 'win32'",
+]
+dev = [
+  "pytest>=8,<10",
+  "conductor-python==2.1.0",
+  "pyodbc==5.5.0",
+  "pywin32==312; sys_platform == 'win32'",
+]
+
+[project.scripts]
+worker = "comex_worker_cli.cli:main"
+comex-worker = "comex_worker_cli.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+comex_worker_cli = ["runtime_assets/*", "schemas/*.json", "release_manifest.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --basetemp=.tmp/pytest"
+markers = [
+  "windows: tests that require a real Windows host (SCM, DPAPI, ACL, Job Object)",
+  "staging: tests that require the real corporate staging Conductor/gateway",
+  "offline: deterministic offline contract tests",
+]

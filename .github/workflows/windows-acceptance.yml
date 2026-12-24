@@ -1,0 +1,35 @@
+name: windows-acceptance
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/**"
+      - "tests/windows/**"
+      - "tests/test_windows_*.py"
+      - "deploy/windows/**"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Install uv
+        run: python -m pip install uv
+      - name: Create venv and install dev/worker deps
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv\Scripts\python.exe -e ".[dev,worker]"
+      - name: Run real Windows SCM/DPAPI/ACL/Job/TaskHandler tests
+        env:
+          PYTHONPATH: src;tests
+        run: .venv\Scripts\python.exe -m pytest -q -m windows
+      - name: Record redacted Windows evidence
+        run: .venv\Scripts\python.exe scripts/record_release_evidence.py --mode windows --out windows-evidence.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-evidence
+          path: windows-evidence.json

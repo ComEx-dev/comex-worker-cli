@@ -1,0 +1,53 @@
+# Developer guide
+
+## Layout
+
+    src/comex_worker_cli/
+      cli.py, command_catalog.py      command surface + machine-readable contract
+      ops_*.py                        plan/apply operations (init/auth/run/runtime/secrets/status/doctor)
+      config.py, sql.py, probe.py     typed config, validated ODBC target, fixed probe contract
+      network.py, sdk_policy.py       approved HTTP policy + single-attempt SDK patches
+      runtime_worker.py               hardened child entry (poll/update observer, probe, shutdown)
+      supervisor.py, service_host.py  Windows service child containment/log pump/failure policy
+      credentials.py, runtime_releases.py  atomic generation pair + immutable releases
+      logging_safe.py, health.py, diagnostics.py, docker_checks.py
+      windows/                        real DPAPI/ACL/SCM/Job/System implementations
+      runtime_assets/                 bundled worker.py, hashed dependencies lock
+      schemas/                        probe input/output JSON schemas
+    tests/                            offline suite + tests/fakes.py
+    tests/test_windows_markers.py     real Windows-only tests (-m windows)
+    tests/staging/                    staging-marked queue test (-m staging)
+    scripts/                          release build, wheelhouse, evidence, staging acceptance
+    deploy/                           gateway nginx/compose, VPS rotation, Windows install
+    docs/, docs/agents/               reference docs and issue-tracker conventions
+
+## Offline simulation without credentials, elevation or production access
+
+Run one simulated task through the real SDK transport policy and worker runtime against an in-memory gateway and fake SQL adapter:
+
+    PYTHONPATH=src:tests .venv/bin/python -m pytest -q tests/test_runtime_worker.py::test_offline_task_simulation_one_task_no_credentials_or_network
+
+The fake gateway is `tests/test_runtime_worker.py` (`httpx.MockTransport`); the fake SQL adapter implements `run_probe`; `tests/fakes.py` holds `FakeSystem`/`FakeSCM`/`FakeProtector`/`FakeRuntimeBuilder`. Production builds reject these test targets. `tests/test_network.py` proves queued tasks stay untouched by init/auth/diagnostics; `tests/test_runtime_worker.py` proves v2 handoff, lost poll/update acknowledgements and terminal validation.
+
+## Safe operations and privilege matrix
+
+| Operation | Mutates | Apply/elevation | Network |
+| --- | --- | --- | --- |
+| `run status`, `status --all`, `validate`, `doctor --offline`, `docker`, `export`, `runtime list`, `commands`, `completion` | no | no | none |
+| `plan <mutation>` | no | no | none |
+| `doctor` | no | no | one anonymous preflight (+ SQL probe only under measured service identity) |
+| `init`, `auth`, `run install/start/stop/restart/disable/enable/uninstall/rotate-account/reset-failures`, `runtime rollback/prune`, `secrets remove` | yes (with `--apply`) | elevation required for apply | init/auth: one anonymous preflight; no authenticated queue poll |
+| `run logs` | no | no | none |
+
+Non-admin agents can inspect sanitized status, validation, diagnostics, bounded logs and plans. Mutations without `--apply` return a plan; forced ownership takeover is refused. Passwords come only from hidden prompt, `--password-stdin` or a private `--password-file`/`--account-password-file` reference; `--no-input` fails closed. Prefer gMSA accounts (`$` suffix), which need no password.
+
+## Tests and CI
+
+- Offline suite: `PYTHONPATH=src:tests .venv/bin/python -m pytest -q -m "not windows and not staging"`.
+- Windows: `python -m pytest -q -m windows` on a real x64 Windows host (DPAPI, ACL, Job Object, SCM read, service host, `TaskHandler` spawn import/listener pickling).
+- Staging: `python -m pytest -q -m staging` or `scripts/staging_queue_acceptance.py` against an isolated staging queue/approved window. No production queue.
+- Build: `python scripts/build_release.py --out-dir dist`. Evidence: `scripts/record_release_evidence.py`.
+
+## Agent discovery
+
+`worker commands --json` returns the versioned command catalog: global options, paths, mutating/apply/elevation flags, option inputs, examples, exit codes, result schema, security defaults and fixture commands. `worker completion powershell` / `bash` / `zsh` / `fish` emit completions. PowerShell exit codes: `worker run status --json | Out-Host; $code = $LASTEXITCODE; if ($code -ne 0) { exit $code }`. A separate agent server or new-task template is unnecessary for this stable local CLI; catalog/catalog tests keep it discoverable.

@@ -1,32 +1,30 @@
 # comex-worker-cli
 
-Design record for `comex-worker-cli`, the proposed `worker` CLI that manages ComEx Conductor OSS workers on approved corporate Windows machines.
+Implementation of the `worker` CLI and Windows service runtime that manages ComEx Conductor OSS workers for `comex_sql_probe` on approved corporate Windows x64 hosts. The original design record is kept in `docs/design.md` with implementation decisions appended.
 
-**Status:** design only — there is no implementation code in this repository. The inspected sources contained no `comex-worker-cli` implementation, so the design document separates verified runtime/platform behavior from proposed CLI behavior.
+## Status
 
-*Layout: private `ComEx-dev/comex-worker-cli` repository on `main` with `README.md`, `AGENTS.md`, and one design document under `docs/`, following the ComEx-dev private-repo and `README.md` + `docs/` layout.*
+Implemented in this repository: CLI, hardened SDK runtime, Windows service host/supervisor, DPAPI credential generations, ACL policy, versioned runtime releases, health/readiness evidence, structured sanitized logging, diagnostics/doctor, Docker checks, packaging/locks, Windows and staging test harnesses, deployment configuration and CI. Site-dependent behavior (real Zscaler/SQL Server/SCM/gateway staging) remains evidence-gated as listed in `docs/RELEASE_EVIDENCE.md`.
+
+## Quick start
+
+    uv venv --python 3.12 .venv
+    uv pip install --python .venv/bin/python -e ".[dev,worker]"
+    PYTHONPATH=src:tests .venv/bin/python -m pytest -q
+    .venv/bin/python scripts/build_release.py --out-dir dist
+
+Inspect the agent contract: `worker commands --json` (or `python -m comex_worker_cli`). Build tooling and tests never require elevation or production access.
 
 ## Read
 
-- [Design document](docs/design.md) — architecture, components, interfaces, CLI commands, flows, evidence and assumptions.
-
-## Inspection basis
-
-Checked on 2026-12-24:
-
-- Runtime worker, gateway, task definitions and deployment records in `ComEx-dev/comex-infrastructure` at commit `cd7e8db883fd8a5d3deab063d27e80a629ad253f`:
-  - [stacks/conductor/worker.py](https://github.com/ComEx-dev/comex-infrastructure/blob/cd7e8db883fd8a5d3deab063d27e80a629ad253f/stacks/conductor/worker.py)
-  - [stacks/conductor/edge.conf](https://github.com/ComEx-dev/comex-infrastructure/blob/cd7e8db883fd8a5d3deab063d27e80a629ad253f/stacks/conductor/edge.conf)
-  - [stacks/conductor/taskdefs.json](https://github.com/ComEx-dev/comex-infrastructure/blob/cd7e8db883fd8a5d3deab063d27e80a629ad253f/stacks/conductor/taskdefs.json)
-  - [stacks/conductor/workflow.json](https://github.com/ComEx-dev/comex-infrastructure/blob/cd7e8db883fd8a5d3deab063d27e80a629ad253f/stacks/conductor/workflow.json)
-  - [docs/guildes/conductor-deployment.md](https://github.com/ComEx-dev/comex-infrastructure/blob/cd7e8db883fd8a5d3deab063d27e80a629ad253f/docs/guildes/conductor-deployment.md)
-  - [docs/guildes/conductor-worker-connectivity.md](https://github.com/ComEx-dev/comex-infrastructure/blob/cd7e8db883fd8a5d3deab063d27e80a629ad253f/docs/guildes/conductor-worker-connectivity.md)
-  - [docs/guildes/conductor-confirm-workers.md](https://github.com/ComEx-dev/comex-infrastructure/blob/cd7e8db883fd8a5d3deab063d27e80a629ad253f/docs/guildes/conductor-confirm-workers.md)
-- Existing working-tree design proposal `docs/design/worker-cli.md` in the `comex-infrastructure` working copy (untracked at the inspected commit).
-- No `comex-worker-cli` code or repository was found in the workspace, checked GitHub repositories, or reachable hosts.
-
-## Files
-
-- [`README.md`](README.md) — this file
-- [`AGENTS.md`](AGENTS.md) — repository rules and docs-only pre-commit checks
-- [`docs/design.md`](docs/design.md) — design document
+- [Developer guide](docs/DEVELOPER.md) — layout, offline simulation, safe operations and privilege matrix.
+- [Command contract](docs/command-contract.md) — JSON envelope, exit codes, error codes, JSONL and streaming.
+- [Installation](docs/INSTALLATION.md) — pinned offline wheelhouse, hashes, pip trust/proxy and PATH checks.
+- [Security](docs/SECURITY.md) — ACL/DPAPI model, secret input, log allowlist and suppression.
+- [Lifecycle](docs/LIFECYCLE.md) — state machine, ownership repair, failure classes, readiness and inventory policies.
+- [Network policy](docs/NETWORK.md) — approved forwarding/CA/HTTP1.1/no-redirect/no-replay rules and diagnostics.
+- [Task contract](docs/TASK_CONTRACT.md) — probe schema, SQL connection rules, request IDs, terminal/retryable failures.
+- [Upgrades and cleanup](docs/UPGRADES.md) — immutable releases, generation rollback, drift backups and safe pruning.
+- [Logs and metrics](docs/LOGS_METRICS.md) — log format, retention, bounded follow, alerts and thresholds.
+- [Gateway and release evidence](docs/GATEWAY.md), [Release evidence](docs/RELEASE_EVIDENCE.md) — gateway/VPS procedures, CI, Windows/staging evidence and gaps.
+- [Glossary](GLOSSARY.md) and [Design record](docs/design.md).

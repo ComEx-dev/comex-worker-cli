@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "comex_sql_probe result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "request_id",
+    "sql_ok"
+  ],
+  "properties": {
+    "request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "sql_ok": {
+      "type": "boolean",
+      "const": true
+    }
+  }
+}

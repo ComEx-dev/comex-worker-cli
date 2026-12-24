@@ -1,0 +1,15 @@
+# Releases, migrations, drift and cleanup (W14/W15/W25)
+
+## Typed config and setup phases
+
+config.json has strict schema 1 with unknown-field and unknown-schema refusal. Setup phases: new, initialized, authenticated, installed, enabled/disabled (setup lifecycle writes only new->initialized->authenticated->installed; runtime service state is observed separately). Every load validates server URL/task type/HTTP1.1 fixed values, CA path, SQL fields, service identity fields, hashes, network mode/proxy and pair generation. Defaults are explicit in new_config.
+
+Config and credential changes are written as complete immutable generations under state/generations/<n>/ (protected config.json + credentials.bin) and activated by an atomic state/active.json pointer with SHA-256 digests. Interruption before pointer replacement leaves the previous complete pair active; readers reject hash/config/credential mismatches and never half-read a generation. The previous usable generation is retained for rollback (worker runtime rollback --instance NAME --apply restores it atomically as a new generation; credentials are preserved and restart_required is reported). Pending restart is detected by comparing active worker_id/config_revision/pair_generation against the runtime snapshot (status readiness active_inputs). SCM account password rotation is separate (worker run rotate-account) and does not alter gateway credentials; account change re-applies ACLs and removes old grants where no other instance uses that account.
+
+## Runtime releases
+
+releases/<release_id>/ is immutable and shared by matching releases (release_id = CLI version + content digest over the lock, worker asset, source revision and hashed site package files). Each contains a locked dependency venv, site/comex_worker_cli copy, requirements.lock and manifest.json with hashes; runtime/manifest.json records the shared release index once. Build order: acquire root lock, stage into .staging-*, install locked deps from approved wheelhouse/index (no public fallback), verify manifest/hashes/imports, atomically rename into releases/, then switch the target instance config generation. A failed build leaves all existing releases and instances unchanged. Prune removes only unreferenced releases and staging dirs; it never removes instance data or the root. Versioned per-instance config selects the active release; both instances report exact active_release in status.
+
+## Drift, backup and cleanup boundaries
+
+Generated files worker.py/worker_service.py are hash-recorded per config. init repairs missing/partial artifacts; locally modified files abort with E_DRIFT_DETECTED unless --force, which writes a protected <name>.bak-<UTC> backup first. Separate operations: worker run uninstall (SCM registration only, keeps files), worker secrets remove (deletes one instance's credential files/generations and activates a credential-free generation; config and other instances untouched), worker runtime prune (unreferenced releases only). Default instance retirement never recursively removes the shared root or named children; files remain for rollback/manual cleanup.

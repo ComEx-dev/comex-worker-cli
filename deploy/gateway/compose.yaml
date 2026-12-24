@@ -1,0 +1,16 @@
+services:
+  worker-edge:
+    build: .
+    container_name: comex-conductor-worker-edge
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - ./worker.htpasswd:/etc/nginx/worker.htpasswd:ro
+    networks:
+      - edge
+
+networks:
+  edge:
+    external: true
+    name: ${COMEX_EDGE_NETWORK:-comex-conductor-edge}
