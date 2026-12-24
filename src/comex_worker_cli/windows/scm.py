@@ -47,11 +47,18 @@ def _parse_failure_actions(data: bytes) -> tuple[tuple[tuple[str, int], ...], in
     if len(data) < 16:
         return (), 0
     reset, _reboot_off, _cmd_off, count = struct.unpack_from("<IIII", data, 0)
-    if count > 64 or len(data) < 16 + 8 * count:
+    if count > 64:
         return (), reset
+    start = 16
+    if len(data) >= 20:
+        candidate = struct.unpack_from("<I", data, 16)[0]
+        if 20 <= candidate <= len(data) - 8 * count:
+            start = candidate
+    if len(data) < start + 8 * count:
+        return (), int(reset)
     actions: list[tuple[str, int]] = []
     for i in range(count):
-        action_type, delay_ms = struct.unpack_from("<II", data, 16 + 8 * i)
+        action_type, delay_ms = struct.unpack_from("<II", data, start + 8 * i)
         actions.append((_ACTION_TYPES.get(action_type, "unknown"), int(delay_ms // 1000)))
     return tuple(actions), int(reset)
 
@@ -246,7 +253,15 @@ class WindowsSCM:
                 exeName=str(Path(image_path)),
                 description=marked_description,
             )
-        except Exception:
+        except Exception as exc:
+            code = getattr(exc, "winerror", None)
+            if code is None and getattr(exc, "args", None) and isinstance(exc.args[0], int):
+                code = exc.args[0]
+            if code != 1073:  # ERROR_SERVICE_EXISTS
+                try:
+                    self.uninstall(name)
+                except Exception:
+                    pass
             raise ServiceOperationError("service registration failed") from None
         try:
             self.set_recovery(name, RECOVERY_ACTIONS, RECOVERY_RESET_SECONDS, True)
@@ -269,14 +284,50 @@ class WindowsSCM:
         reset_seconds: int,
         on_non_crash: bool,
     ) -> None:
-        entries: list[str] = []
+        action_codes = {"none": 0, "restart": 1, "reboot": 2}
+        entries: list[tuple[int, int]] = []
         for action, delay in actions:
-            if action not in {"restart", "reboot", "run_command", "none"}:
+            if action not in action_codes or not isinstance(delay, int) or delay < 0:
                 raise ServiceOperationError("unsupported recovery action")
-            entries.append(f"{action}/{int(delay) * 1000}")
-        action_value = "/".join(entries)
-        self._run_sc(["failure", name, "reset=", str(reset_seconds), "actions=", action_value])
-        self._run_sc(["failureflag", name, "1" if on_non_crash else "0"])
+            entries.append((action_codes[action], delay * 1000))
+        if not entries:
+            raise ServiceOperationError("unsupported recovery action")
+        import win32service
+
+        hscm = None
+        hs = None
+        try:
+            hscm = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
+            hs = win32service.OpenService(
+                hscm,
+                name,
+                win32service.SERVICE_CHANGE_CONFIG | win32service.SERVICE_START,
+            )
+            win32service.ChangeServiceConfig2(
+                hs,
+                2,  # SERVICE_CONFIG_FAILURE_ACTIONS
+                {
+                    "ResetPeriod": int(reset_seconds),
+                    "RebootMsg": "",
+                    "Command": "",
+                    "Actions": tuple(entries),
+                },
+            )
+            win32service.ChangeServiceConfig2(hs, 4, bool(on_non_crash))  # SERVICE_CONFIG_FAILURE_ACTIONS_FLAG
+        except Exception as exc:
+            code = getattr(exc, "winerror", None)
+            if code is None and getattr(exc, "args", None) and isinstance(exc.args[0], int):
+                code = exc.args[0]
+            raise ServiceOperationError(
+                f"recovery configuration failed ({code})" if code else "recovery configuration failed"
+            ) from None
+        finally:
+            for handle in (hs, hscm):
+                if handle is not None:
+                    try:
+                        win32service.CloseServiceHandle(handle)
+                    except Exception:
+                        pass
 
     def set_start_type(self, name: str, start_type: str) -> None:
         if start_type not in {"auto", "disabled", "manual"}:
@@ -340,8 +391,20 @@ class WindowsSCM:
             win32service.StartService(hs, None)
         except win32service.error as exc:
             code = getattr(exc, "winerror", None) or (exc.args[0] if exc.args else None)
-            if code != 1056:  # ERROR_SERVICE_ALREADY_RUNNING
-                raise ServiceOperationError("service start failed") from None
+            if code == 1056:  # ERROR_SERVICE_ALREADY_RUNNING
+                pass
+            elif code == 1069:  # ERROR_SERVICE_LOGON_FAILED
+                raise ServiceOperationError(
+                    "service logon failed (1069): grant Log on as a service (SeServiceLogonRight) to the service account"
+                ) from None
+            elif code == 1057:  # ERROR_INVALID_SERVICE_ACCOUNT
+                raise ServiceOperationError(
+                    "service start failed (1057): the service account name or password is invalid"
+                ) from None
+            elif code == 1058:  # ERROR_SERVICE_DISABLED
+                raise ServiceOperationError("service is disabled (1058): enable the service before starting") from None
+            else:
+                raise ServiceOperationError(f"service start failed ({code})" if code else "service start failed") from None
         finally:
             for handle in (hs, hscm):
                 if handle is not None:

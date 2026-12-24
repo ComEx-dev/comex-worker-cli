@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import getpass
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -14,7 +15,8 @@ from pathlib import Path
 
 from ..errors import ErrorCode, WorkerError
 from ..fs import FileLock
-from ..platform_types import AccessKind, AclKind, SubprocessResult, SystemInfo
+from ..platform_types import AccessKind, AclKind, SubprocessResult
+from ..system import SystemInfo
 from . import acl as acl_mod
 from .dpapi import DpapiProtector
 from .scm import WindowsSCM
@@ -185,11 +187,32 @@ class WindowsSystem:
 
     def locate_service_host(self) -> Path:
         try:
+            if sys.prefix != sys.base_prefix:
+                return self._stage_venv_service_host()
             import win32serviceutil  # type: ignore
 
             return Path(win32serviceutil.LocatePythonServiceExe())
         except Exception:
             raise WorkerError(ErrorCode.SERVICE_OPERATION_FAILED, "Could not locate the pywin32 service host executable.") from None
+
+    def _stage_venv_service_host(self) -> Path:
+        import pywintypes  # type: ignore
+        import win32service  # type: ignore
+
+        scripts = Path(sys.exec_prefix) / "Scripts"
+        scripts.mkdir(parents=True, exist_ok=True)
+        target = scripts / "pythonservice.exe"
+        shutil.copy2(Path(win32service.__file__).parent / "pythonservice.exe", target)
+        pywintypes_dll = Path(pywintypes.__file__)
+        shutil.copy2(pywintypes_dll, scripts / pywintypes_dll.name)
+        python_dll_name = f"python{sys.version_info.major}{sys.version_info.minor}.dll"
+        runtime_names = (python_dll_name, "vcruntime140.dll", "vcruntime140_1.dll")
+        for base in (Path(sys.base_prefix), Path(sys.base_exec_prefix)):
+            for runtime_name in runtime_names:
+                runtime_file = base / runtime_name
+                if runtime_file.is_file():
+                    shutil.copy2(runtime_file, scripts / runtime_name)
+        return target
 
     def locate_python_for_release(self, release_dir: Path) -> Path:
         candidate = Path(release_dir) / ".venv" / "Scripts" / "python.exe"

@@ -93,7 +93,7 @@ class FakeSCM:
                 account=account or "LocalSystem",
                 start_type=start_type,  # type: ignore[arg-type]
                 state="stopped",
-                failure_actions=(("restart", 5), ("restart", 15), ("restart", 60)),
+                failure_actions=(("restart", 5), ("restart", 15), ("restart", 60), ("none", 0)),
                 failure_on_non_crash=True,
                 failure_reset_seconds=86400,
                 install_id=install_id,

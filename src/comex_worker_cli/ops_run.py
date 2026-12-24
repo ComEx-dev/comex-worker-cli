@@ -102,6 +102,8 @@ def _start_service(ctx: OperationContext, name: str) -> str:
         ) from None
     except ServiceAccessError:
         raise WorkerError(ErrorCode.SERVICE_INACCESSIBLE, "The Windows service is not accessible.") from None
+    except ServiceOperationError as exc:
+        raise WorkerError(ErrorCode.SERVICE_OPERATION_FAILED, str(exc), details={"service": name}) from None
     except WorkerError:
         raise
     except Exception:

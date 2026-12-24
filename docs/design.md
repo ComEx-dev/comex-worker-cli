@@ -242,16 +242,16 @@ pywin32==<release pin>   # service host; pin is A6
 | Service name | `ComexConductorWorker` | `ComexConductorWorker-<NAME>` |
 | Display name | `ComEx Conductor OSS Worker` | `ComEx Conductor OSS Worker (<NAME>)` |
 | Description | `Runs the ComEx Conductor OSS Python worker.` | Same |
-| Image path | Shared `.venv\pythonservice.exe` | Same |
+| Image path | pywin32 `pythonservice.exe` from the CLI Python install (`sys.exec_prefix`; venv CLI: `<venv>\Scripts\pythonservice.exe`) | Same |
 | Class binding | `<instance dir>\worker_service.WorkerService` | Same |
 | Start type | Automatic, no dependencies | Same |
 | Logon account | Dedicated non-admin Windows account from `--account` | Same |
-| Recovery | Restart 5 s, 15 s, 60 s; reset after 1 day | Same |
+| Recovery | Restart 5 s, 15 s, 60 s, then no action; reset after 1 day | Same |
 | Logs | `<instance dir>\logs\worker.log` | Same |
 | Installed by | pywin32 `InstallService` via CLI (A6) | Same |
 | ACLs | Service account: read `config.json`, `credentials.bin`; modify `logs\`. Administrators/SYSTEM: full (A7) | Same |
 
-Service-account password is prompted once and passed to SCM; it is not stored by the CLI (A17).
+Service-account password is prompted once and passed to SCM; it is not stored by the CLI (A17). The dedicated account must hold `SeServiceLogonRight` ("Log on as a service") and read/execute the CLI Python install plus the release site/instance tree.
 
 ### 4.5 `credentials.bin` — design (A7)
 

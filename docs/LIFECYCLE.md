@@ -20,6 +20,12 @@ State transitions (commands are idempotent; already-in-target is no_change):
 
 Ordinary stop leaves start type automatic (returns at reboot). disable stops then sets only that service's start type to disabled; if stop times out it exits 1 and leaves start type unchanged, reporting actual final state. enable restores automatic only and never starts. uninstall removes only SCM registration; files/config/credentials remain. Queued SCM recovery is handled by SCM failure actions with ActionsOnNonCrashFailures and wrapper failure classes (clean_stop, crash, reported_error); repeated reported failures (3 in 10 min) set a durable block and stop restart loops until run reset-failures --apply or operator repair. No orphan process survives stop/timeout thanks to the Windows Job Object (KILL_ON_JOB_CLOSE); graceful stop signals the child first, waits up to the grace deadline, then terminates the job tree. New polls stop when shutdown is requested; an in-flight v2 handoff during shutdown is abandoned (logged) and left to server response timeout/retry without duplicate effects.
 
+## Service account and host prerequisites
+
+- The dedicated account needs `SeServiceLogonRight` ("Log on as a service") before `worker run start --apply`. Install registers the account but SCM returns 1069 at start when the right is missing; the CLI reports E_SERVICE_OPERATION_FAILED naming 1069 and the right to grant. 1057 means the account name or password is invalid; 1058 means the service is disabled.
+- The service host is pywin32 `pythonservice.exe` from the CLI Python install (`sys.exec_prefix`; a venv CLI stages `pythonservice.exe`, its pywintypes DLL and the Python runtime DLLs into `<venv>\Scripts`). The service account needs read/execute on that CLI Python install and the release site/instance tree.
+- Recovery is restart 5 s, 15 s, 60 s, then no action, reset after 1 day, with failure actions on non-crash errors (`failureflag 1`). SCM failure actions apply to crashes and nonzero STOPPED reports (reported_error); a clean stop reports STOPPED with exit code 0 and triggers no recovery.
+
 ## Readiness and health evidence (W06/W28)
 
 The child runtime atomically writes state/runtime/health.json: boot ID, PID, worker ID, config revision, pair generation, credential generation, started/heartbeat UTC, state, poll outcome/counters, poll GETs, v2 handoffs, in-flight count, last accepted update, SQL evidence, end-to-end evidence and failure category. V2 handoffs reuse the update response and are counted without another GET.

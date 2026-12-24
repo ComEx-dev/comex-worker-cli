@@ -132,7 +132,7 @@ def test_lifecycle_idempotence_and_desired_vs_strict_policy(env):
     assert installed["data"]["registration"] == "installed"
     record = env.system.scm.query("ComexConductorWorker")
     assert record.state == "stopped" and record.start_type == "auto"
-    assert record.failure_actions == (("restart", 5), ("restart", 15), ("restart", 60))
+    assert record.failure_actions == (("restart", 5), ("restart", 15), ("restart", 60), ("none", 0))
     assert record.failure_on_non_crash is True and record.failure_reset_seconds == 86400
     assert env.system.scm.passwords["ComexConductorWorker"] == "accountpass"
     assert env.install()["outcome"] == "no_change"

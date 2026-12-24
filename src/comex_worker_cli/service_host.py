@@ -62,12 +62,7 @@ class ServiceHost(_ServiceFramework):  # type: ignore[misc,valid-type]
         except BaseException:
             rc = 1
         if rc:
-            # Non-crash failure: set a service-specific error so SCM failure
-            # actions (configured with ActionsOnNonCrashFailures) fire.
-            self.ReportServiceStatus(
-                win32service.SERVICE_STOPPED,
-                win32ExitCode=1066,
-                svcExitCode=rc,
-            )
-        else:
-            self.ReportServiceStatus(win32service.SERVICE_STOPPED)
+            # pywin32 reports one SERVICE_STOPPED with ERROR_SERVICE_SPECIFIC_ERROR
+            # (1066) only when SvcRun raises; reporting STOPPED here would emit a
+            # second status and break non-crash recovery.
+            raise RuntimeError("worker service failed")

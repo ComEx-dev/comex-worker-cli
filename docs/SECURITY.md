@@ -16,6 +16,8 @@ Before contents are written, temporary/final files and directories receive restr
 - logs/state/runtime: service account modify only; logs and health/public status are read-only for authenticated Users for bounded diagnostics;
 - other ordinary users never receive read on config or credentials.
 
+The service account also needs read/execute on the CLI Python installation (`pythonservice.exe`, `python3XX.dll`, `pywintypes3XX.dll`, pywin32 `win32`/site-packages) and `SeServiceLogonRight` ("Log on as a service"); the CLI neither grants that right nor changes ACLs on the CLI Python installation.
+
 All generated launch files are hashed in config; local modification is drift (E_DRIFT_DETECTED); --force backs up the modified file before replacement. Account rotation re-applies ACLs and removes old-account grants from the instance/release/root unless another instance still uses that account (shared-account trust is explicit and documented here). The supervisor launches the child with -I -u and a strict allowlisted environment (no inherited CONDUCTOR_*/COMEX_*; PATH limited to system directories; no user site/PYTHONPATH). Child output is treated as untrusted bytes.
 
 ## Logging and diagnostics (W09/W27)
