@@ -1,10 +1,10 @@
-# comex-worker-cli-design
+# comex-worker-cli
 
 Design record for `comex-worker-cli`, the proposed `worker` CLI that manages ComEx Conductor OSS workers on approved corporate Windows machines.
 
 **Status:** design only — there is no implementation code in this repository. The inspected sources contained no `comex-worker-cli` implementation, so the design document separates verified runtime/platform behavior from proposed CLI behavior.
 
-*Layout assumption: private `ComEx-dev/comex-worker-cli-design` repository on `main` with `README.md`, `AGENTS.md`, and one design document under `docs/`, following the ComEx-dev private-repo and `README.md` + `docs/` layout.*
+*Layout: private `ComEx-dev/comex-worker-cli` repository on `main` with `README.md`, `AGENTS.md`, and one design document under `docs/`, following the ComEx-dev private-repo and `README.md` + `docs/` layout.*
 
 ## Read
 
