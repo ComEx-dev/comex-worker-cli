@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import json
 import threading
 import time
@@ -7,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from comex_worker_cli.credentials import CredentialStore
 from comex_worker_cli.errors import ErrorCode
 from comex_worker_cli.logging_safe import BoundedLogWriter, EventLogger, SecretScrubber, follow_log_records
 from comex_worker_cli.probe import SqlProbeError
@@ -48,29 +50,29 @@ def test_follow_long_line_does_not_stick_and_writer_never_writes_partial_json(tm
         assert json.loads(line)["schema_version"] == 1
 
 
-def test_inventory_unreadable_and_prune_refuse(env):
+def test_inventory_unreadable_and_prune_refuse(env, monkeypatch: pytest.MonkeyPatch):
     env.init("--apply")
     env.auth("win-sql-03", "secret123")
-    release = None
-    from comex_worker_cli.credentials import CredentialStore
     release = CredentialStore(env.root, env.system.protector, system=env.system).read_config_only().runtime_release
-    # Make both active pointer and public view unreadable to simulate inaccessible config.
-    active = env.root / "state" / "active.json"
-    public = env.root / "state" / "public.json"
-    active.chmod(0)
-    public.chmod(0)
-    try:
-        code, parsed, _out, _err = env.run(["run", "status", "--all", "--policy", "desired"])
-        assert code == 1 and parsed["error"] is None
-        assert parsed["data"]["visibility"]["complete"] is False
-        assert "default" in parsed["data"]["visibility"]["unreadable_expected"]
-        assert parsed["data"]["policy_ok"] is False
-        code, parsed, _out, _err = env.run(["runtime", "prune", "--apply"])
-        assert code == 2 and parsed["error"]["code"] in ("E_CONFIG_INVALID",)
-        assert (env.root / "releases" / release).is_dir()
-    finally:
-        active.chmod(0o600)
-        public.chmod(0o644)
+    state = env.root.resolve() / "state"
+    unreadable_paths = {state / "active.json", state / "public.json"}
+    assert all(path.is_file() for path in unreadable_paths)
+    read_text = Path.read_text
+
+    def read_text_with_denied_state(path: Path, *args, **kwargs) -> str:
+        if path in unreadable_paths:
+            raise PermissionError(errno.EACCES, "Permission denied", str(path))
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text_with_denied_state)
+    code, parsed, _out, _err = env.run(["run", "status", "--all", "--policy", "desired"])
+    assert code == 1 and parsed["error"] is None
+    assert parsed["data"]["visibility"]["complete"] is False
+    assert "default" in parsed["data"]["visibility"]["unreadable_expected"]
+    assert parsed["data"]["policy_ok"] is False
+    code, parsed, _out, _err = env.run(["runtime", "prune", "--apply"])
+    assert code == 2 and parsed["error"]["code"] == ErrorCode.CONFIG_INVALID.value
+    assert (env.root / "releases" / release).is_dir()
 
 
 def test_doctor_sql_probe_is_bounded_by_total_deadline(env):
