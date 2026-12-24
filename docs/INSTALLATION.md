@@ -6,7 +6,7 @@
 
 Run from an elevated PowerShell. The installer fetches the latest GitHub release assets (`SHA256SUMS`, `wheelhouse.zip`, `requirements-cli.lock`), verifies hashes, extracts the pinned wheelhouse, and installs with `--no-index --find-links <wheelhouse> --only-binary=:all: --require-hashes --no-deps` (no package index is contacted). It runs `pip check`, imports `comex_worker_cli` and `httpx`, and checks `worker --version`.
 
-Prerequisites: Windows x64; 64-bit CPython 3.12 (`py -3.12`); elevated PowerShell; HTTPS access to GitHub release assets. `.github/workflows/release.yml` publishes the wheel, `wheelhouse.zip`, `install.ps1`, `requirements-cli.lock` and `SHA256SUMS` from a `v*` tag. Public installation covers the CLI only; continue with the approved route/CA configuration.
+Prerequisites: Windows x64; 64-bit CPython 3.12 (`py -3.12`); elevated PowerShell; HTTPS access to GitHub release assets. `.github/workflows/release.yml` publishes the wheel, `wheelhouse.zip`, `install.ps1`, `requirements-cli.lock` and `SHA256SUMS` on `v*` tag push or release publish. Public installation covers the CLI only; continue with the approved route/CA configuration.
 
 ## Pinned CLI install from one approved source
 

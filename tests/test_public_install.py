@@ -13,6 +13,7 @@ def test_public_release_wires_installer_wheelhouse_and_checksums():
 
     assert "python scripts/build_wheelhouse.py --out dist/wheelhouse" in workflow
     assert "cp deploy/windows/install-public.ps1 dist/install.ps1" in workflow
+    assert "release:\n    types: [published]" in workflow
     for asset in ("wheelhouse.zip", "install.ps1", "requirements-cli.lock", "SHA256SUMS"):
         assert f"dist/{asset}" in workflow
 
