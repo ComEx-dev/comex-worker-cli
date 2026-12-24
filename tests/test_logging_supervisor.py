@@ -166,12 +166,30 @@ def _setup_service(env):
     return env
 
 
-def _start_supervisor(env, *, stdout_bytes: bytes = b"", exit_code=None, hang_on_stop=False, stop_grace=0.2, job_fail=False, base_env=None):
+def _start_supervisor(
+    env,
+    *,
+    stdout_bytes: bytes = b"",
+    stdout_stream=None,
+    exit_code=None,
+    hang_on_stop=False,
+    stop_grace=0.2,
+    job_fail=False,
+    base_env=None,
+    on_spawn=None,
+    stop_event=None,
+):
     instance_dir = env.root
     holder = {}
+    stop_event = stop_event or threading.Event()
+
     def process_factory(args, envv, cwd):
         p = FakeProcess(pid=5001, stdout_bytes=stdout_bytes, exit_code=exit_code, hang_on_stop=hang_on_stop)
+        if stdout_stream is not None:
+            p.stdout = stdout_stream
         holder["p"] = p
+        if on_spawn is not None:
+            on_spawn(p)
         return p
     def job_factory():
         j = FakeJob()
@@ -189,7 +207,6 @@ def _start_supervisor(env, *, stdout_bytes: bytes = b"", exit_code=None, hang_on
         stop_grace_seconds=stop_grace,
         poll_interval=0.01,
     )
-    stop_event = threading.Event()
     result = {}
     thread = threading.Thread(target=lambda: result.__setitem__("code", supervisor.run(stop_event)), daemon=True)
     thread.start()
@@ -232,6 +249,151 @@ def test_supervisor_clean_stop_containment_and_no_secret_leak(env):
     assert "service_started" in events and "service_stop_requested" in events and "service_stopped" in events
     raw = (env.root / "logs" / "worker.log").read_text(encoding="utf-8")
     assert "secret123" not in raw and "CHILD_SECRET_MARKER" not in raw
+    failure = FailureStore(env.root).load()
+    assert failure.get("events", []) == [] and not failure.get("blocked")
+
+
+def test_supervisor_stop_during_startup_leaves_no_child_or_failure(env):
+    _setup_service(env)
+    stop_event = threading.Event()
+    original_boot_id = env.system.boot_id
+
+    def boot_id():
+        stop_event.set()
+        return original_boot_id()
+
+    env.system.boot_id = boot_id
+    supervisor = Supervisor(
+        system=env.system,
+        instance_dir=env.root,
+        instance_name="default",
+        base_env={"SystemRoot": "C:\\Windows", "TEMP": str(env.tmp)},
+        stop_grace_seconds=0.05,
+        poll_interval=0.01,
+    )
+    assert supervisor.run(stop_event) == 0
+    assert env.system.spawn_calls == []
+    state = read_service_state(env.root)
+    assert state["state"] == "stopped" and state["failure_class"] == "clean_stop"
+    events = [r.get("event") for r in read_log_records(env.root / "logs" / "worker.log", max_lines=50)]
+    assert "service_stopped" in events and "service_started" not in events
+    failure = FailureStore(env.root).load()
+    assert failure.get("events", []) == [] and not failure.get("blocked")
+
+
+def test_supervisor_stop_with_silent_child_output_does_not_block(env):
+    _setup_service(env)
+
+    class SilentStream:
+        def __init__(self) -> None:
+            self.release = threading.Event()
+
+        def read(self, size: int) -> bytes:
+            self.release.wait(5)
+            return b""
+
+    stream = SilentStream()
+    supervisor, thread, stop_event, result, holder = _start_supervisor(env, stdout_stream=stream, stop_grace=0.05)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and (read_service_state(env.root) or {}).get("state") != "running":
+        time.sleep(0.01)
+    assert read_service_state(env.root)["state"] == "running"
+    stop_event.set()
+    thread.join(timeout=4)
+    stream.release.set()
+    assert not thread.is_alive() and result["code"] == 0
+    assert holder["p"].stop_requested is True and holder["j"].closed is True
+    state = read_service_state(env.root)
+    assert state["state"] == "stopped" and state["failure_class"] == "clean_stop"
+    failure = FailureStore(env.root).load()
+    assert failure.get("events", []) == [] and not failure.get("blocked")
+
+
+def test_supervisor_planned_stop_wins_over_simultaneous_child_exit(env):
+    _setup_service(env)
+    stop_event = threading.Event()
+    supervisor, thread, _, result, holder = _start_supervisor(
+        env,
+        exit_code=0,
+        stop_event=stop_event,
+        on_spawn=lambda _process: stop_event.set(),
+    )
+    thread.join(timeout=5)
+    assert not thread.is_alive() and result["code"] == 0
+    state = read_service_state(env.root)
+    assert state["state"] == "stopped" and state["failure_class"] == "clean_stop"
+    failure = FailureStore(env.root).load()
+    assert failure.get("events", []) == [] and not failure.get("blocked")
+
+
+def test_supervisor_stop_leaves_second_instance_running(env):
+    names = ("alpha", "beta")
+    worker_ids = {"alpha": "win-sql-01", "beta": "win-sql-02"}
+    for name in names:
+        env.init("--apply", instance=name)
+        env.auth(worker_ids[name], "secret123", instance=name)
+        env.install(instance=name)
+    processes = {}
+
+    def process_factory(args, envv, cwd):
+        name = envv["COMEX_WORKER_INSTANCE"]
+        process = FakeProcess(pid=5101 if name == "alpha" else 5102)
+        processes[name] = process
+        return process
+
+    env.system.process_factory = process_factory
+
+    def start(name):
+        instance_dir = env.root / "instances" / name
+        holder = {}
+
+        def job_factory():
+            job = FakeJob()
+            job.process = processes.get(name)
+            holder["p"] = job.process
+            holder["j"] = job
+            return job
+
+        supervisor = Supervisor(
+            system=env.system,
+            instance_dir=instance_dir,
+            instance_name=name,
+            job_factory=job_factory,
+            base_env={"SystemRoot": "C:\\Windows", "TEMP": str(env.tmp)},
+            stop_grace_seconds=0.2,
+            poll_interval=0.01,
+        )
+        stop_event = threading.Event()
+        result = {}
+        thread = threading.Thread(target=lambda: result.__setitem__("code", supervisor.run(stop_event)), daemon=True)
+        thread.start()
+        return supervisor, thread, stop_event, result, holder, instance_dir
+
+    started = {name: start(name) for name in names}
+    try:
+        for name, (_supervisor, _thread, _stop, _result, _holder, instance_dir) in started.items():
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and (read_service_state(instance_dir) or {}).get("state") != "running":
+                time.sleep(0.01)
+            assert read_service_state(instance_dir)["state"] == "running", name
+        _sa, alpha_thread, alpha_stop, alpha_result, alpha_holder, alpha_dir = started["alpha"]
+        _sb, beta_thread, beta_stop, beta_result, beta_holder, beta_dir = started["beta"]
+        alpha_stop.set()
+        alpha_thread.join(timeout=5)
+        assert not alpha_thread.is_alive() and alpha_result["code"] == 0
+        assert alpha_holder["p"].stop_requested is True
+        assert alpha_holder["j"].closed is True
+        assert beta_holder["p"].stop_requested is False
+        assert beta_holder["p"].terminated is False and beta_holder["p"].killed is False
+        assert beta_holder["j"].terminated is False and beta_holder["j"].closed is False
+        assert read_service_state(beta_dir)["state"] == "running"
+        assert read_service_state(alpha_dir)["failure_class"] == "clean_stop"
+        beta_stop.set()
+        beta_thread.join(timeout=5)
+        assert not beta_thread.is_alive() and beta_result["code"] == 0
+    finally:
+        for _supervisor, _thread, stop_event, _result, _holder, _instance_dir in started.values():
+            stop_event.set()
 
 
 def test_supervisor_stop_timeout_terminates_job_tree(env):

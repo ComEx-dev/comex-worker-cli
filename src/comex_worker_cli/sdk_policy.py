@@ -245,6 +245,12 @@ def build_policy_task_runner(policy: NetworkPolicy, observer, *, transport: http
                 return
             super().run_once()
 
+        def _TaskRunner__batch_poll_tasks(self, count):
+            if self._cwc_observer.stop_event.is_set():
+                self._shutdown = True
+                return []
+            return super()._TaskRunner__batch_poll_tasks(count)
+
         def _TaskRunner__update_task(self, task_result):
             try:
                 next_task = self.task_client.update_task_v2(body=task_result)
@@ -252,7 +258,10 @@ def build_policy_task_runner(policy: NetworkPolicy, observer, *, transport: http
                 _outcome, category = classify_sdk_exception(exc)
                 self._cwc_observer.on_update_failed(task_result, category)
                 return None
+            stopping = self._cwc_observer.stop_event.is_set()
+            if stopping:
+                self._shutdown = True
             self._cwc_observer.on_update_accepted(task_result, next_task)
-            return next_task
+            return None if stopping else next_task
 
     return PolicyTaskRunner

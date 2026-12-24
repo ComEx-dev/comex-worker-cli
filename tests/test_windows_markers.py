@@ -103,19 +103,60 @@ def test_windows_acl_restricts_and_grants_and_file_has_no_users_access(tmp_path:
     assert "S-1-5-32-545" not in sids2
 
 
-def test_job_object_contains_and_terminates_child_tree():
+def _wait_for_process_exit(pid: int, timeout: float = 10.0) -> bool:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    handle = kernel32.OpenProcess(0x00100000, False, int(pid))
+    if not handle:
+        return True
+    try:
+        return kernel32.WaitForSingleObject(handle, int(timeout * 1000)) == 0
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def test_job_object_contains_and_terminates_child_tree(tmp_path: Path):
     from comex_worker_cli.windows.job import WindowsJobObject
 
-    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    pid_file = tmp_path / "grandchild.pid"
+    child_script = "import time; time.sleep(60)"
+    parent_script = (
+        "import subprocess, sys, time\n"
+        "sys.stdin.readline()\n"
+        f"child = subprocess.Popen([sys.executable, '-c', {child_script!r}])\n"
+        f"open({str(pid_file)!r}, 'w', encoding='utf-8').write(str(child.pid))\n"
+        "time.sleep(60)\n"
+    )
+    outside = subprocess.Popen([sys.executable, "-c", child_script])
+    parent = subprocess.Popen([sys.executable, "-c", parent_script], stdin=subprocess.PIPE, text=True)
     try:
         with WindowsJobObject() as job:
-            job.assign(proc.pid)
+            job.assign(parent.pid)
+            parent.stdin.write("go\n")
+            parent.stdin.flush()
+            deadline = time.monotonic() + 10
+            while not pid_file.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert pid_file.exists()
+            grandchild_pid = int(pid_file.read_text(encoding="utf-8"))
             job.terminate(7)
-            proc.wait(timeout=10)
-            assert proc.poll() is not None
+            assert parent.wait(timeout=10) == 7
+            assert _wait_for_process_exit(grandchild_pid, 10)
+            assert outside.poll() is None
+        assert outside.poll() is None
     finally:
-        if proc.poll() is None:
-            proc.kill()
+        if parent.poll() is None:
+            parent.kill()
+            parent.wait(timeout=10)
+        if outside.poll() is None:
+            outside.kill()
+            outside.wait(timeout=10)
 
 
 def test_windows_scm_read_only_queries_work():

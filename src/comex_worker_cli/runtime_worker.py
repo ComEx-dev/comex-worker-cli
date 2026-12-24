@@ -484,6 +484,10 @@ def run_worker(
         version=cfg["version"],
         source_revision=cfg["source_revision"],
     )
+    if stop_event.is_set():
+        observer.finalize("stopped")
+        logger.emit("worker_stopped", instance=cfg["instance"], reason="requested", in_flight=0)
+        return 0
     runner_holder: dict[str, Any] = {}
     try:
         import logging
@@ -545,7 +549,8 @@ def run_worker(
                     except Exception:
                         pass
         try:
-            observer.mark_ready()
+            if not stop_event.is_set():
+                observer.mark_ready()
             runner.run()
         finally:
             if install_signals and threading.current_thread() is threading.main_thread():

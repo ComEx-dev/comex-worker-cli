@@ -159,6 +159,135 @@ def test_v2_handoff_processes_next_task_without_another_poll(tmp_path, ca):
     assert any(e["event"] == "task_update_accepted" and e.get("v2_handoff") is True for e in events)
 
 
+def test_stop_during_startup_issues_no_requests(tmp_path, ca):
+    sql = FakeSql()
+    stop_event = threading.Event()
+    stop_event.set()
+    calls = {"any": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["any"] += 1
+        return httpx.Response(500)
+
+    instance_dir = tmp_path / "instance"
+    out = __import__("io").StringIO()
+    env = _env(tmp_path, ca)
+    code = run_worker(env, adapter=sql, transport=httpx.MockTransport(handler), stop_event=stop_event, install_signals=False, out_stream=out)
+    assert code == 0
+    assert calls["any"] == 0 and sql.calls == []
+    snapshot = read_snapshot(instance_dir)
+    assert snapshot is not None and snapshot.state == "stopped" and snapshot.poll_gets == 0
+    events = [json.loads(line.split(" ", 1)[1]) for line in out.getvalue().splitlines() if line.startswith("@@CWC_EVENT@@ ")]
+    names = [e["event"] for e in events]
+    assert "worker_starting" in names and "worker_stopped" in names
+    assert "worker_ready" not in names
+
+
+def test_stop_during_idle_poll_issues_no_more_gets(tmp_path, ca):
+    sql = FakeSql()
+    stop_event = threading.Event()
+    polled = threading.Event()
+    calls = {"poll": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and "poll/batch" in request.url.path:
+            calls["poll"] += 1
+            polled.set()
+            return httpx.Response(200, json=[])
+        return httpx.Response(404)
+
+    instance_dir = tmp_path / "instance"
+    out = __import__("io").StringIO()
+    env = _env(tmp_path, ca)
+    thread, result = _run_thread(env, tmp_path, transport=httpx.MockTransport(handler), stop_event=stop_event, adapter=sql, out=out)
+    _wait_for(polled.is_set)
+    stop_event.set()
+    at_stop = calls["poll"]
+    thread.join(timeout=5)
+    assert not thread.is_alive() and result.get("code") == 0
+    time.sleep(0.2)
+    assert calls["poll"] == at_stop
+    snapshot = read_snapshot(instance_dir)
+    assert snapshot is not None and snapshot.state == "stopped"
+
+
+def test_stop_during_sql_completes_active_task_without_more_polls(tmp_path, ca):
+    rid = "123e4567-e89b-12d3-a456-426614174000"
+    entered = threading.Event()
+    release = threading.Event()
+    calls = {"poll": 0, "update": 0}
+
+    class BlockingSql:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def run_probe(self, connection_string: str) -> None:
+            self.calls += 1
+            entered.set()
+            release.wait(5)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and "poll/batch" in request.url.path:
+            calls["poll"] += 1
+            return httpx.Response(200, json=[_task("t1", rid)] if calls["poll"] == 1 else [])
+        if request.method == "POST" and request.url.path.endswith("/tasks/update-v2"):
+            calls["update"] += 1
+            return httpx.Response(204)
+        return httpx.Response(404)
+
+    sql = BlockingSql()
+    stop_event = threading.Event()
+    instance_dir = tmp_path / "instance"
+    out = __import__("io").StringIO()
+    env = _env(tmp_path, ca)
+    thread, result = _run_thread(env, tmp_path, transport=httpx.MockTransport(handler), stop_event=stop_event, adapter=sql, out=out)
+    _wait_for(entered.is_set)
+    stop_event.set()
+    time.sleep(0.1)
+    assert calls["poll"] == 1 and calls["update"] == 0
+    release.set()
+    thread.join(timeout=5)
+    assert not thread.is_alive() and result.get("code") == 0
+    assert sql.calls == 1 and calls == {"poll": 1, "update": 1}
+    snapshot = read_snapshot(instance_dir)
+    assert snapshot.state == "stopped" and snapshot.in_flight == 0
+    assert snapshot.last_accepted_update is not None and snapshot.last_accepted_update["task_id"] == "t1"
+
+
+def test_stop_during_v2_handoff_abandons_next_task(tmp_path, ca):
+    rid1 = "123e4567-e89b-12d3-a456-426614174000"
+    rid2 = "223e4567-e89b-12d3-a456-426614174000"
+    sql = FakeSql()
+    stop_event = threading.Event()
+    calls = {"poll": 0, "update": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and "poll/batch" in request.url.path:
+            calls["poll"] += 1
+            return httpx.Response(200, json=[_task("t1", rid1)] if calls["poll"] == 1 else [])
+        if request.method == "POST" and request.url.path.endswith("/tasks/update-v2"):
+            calls["update"] += 1
+            if calls["update"] == 1:
+                stop_event.set()
+                return httpx.Response(200, json=_task("t2", rid2))
+            return httpx.Response(204)
+        return httpx.Response(404)
+
+    instance_dir = tmp_path / "instance"
+    out = __import__("io").StringIO()
+    env = _env(tmp_path, ca)
+    thread, result = _run_thread(env, tmp_path, transport=httpx.MockTransport(handler), stop_event=stop_event, adapter=sql, out=out)
+    _wait_for(lambda: calls["update"] >= 1)
+    thread.join(timeout=5)
+    assert not thread.is_alive() and result.get("code") == 0
+    assert calls == {"poll": 1, "update": 1} and len(sql.calls) == 1
+    snapshot = read_snapshot(instance_dir)
+    assert snapshot.v2_handoffs == 1 and snapshot.in_flight == 0
+    events = [json.loads(line.split(" ", 1)[1]) for line in out.getvalue().splitlines() if line.startswith("@@CWC_EVENT@@ ")]
+    assert any(e["event"] == "task_update_accepted" and e.get("v2_handoff") is True for e in events)
+    assert any(e["event"] == "v2_handoff_abandoned" and e.get("task_id") == "t2" for e in events)
+
+
 def test_invalid_request_id_is_terminal_no_sql_and_no_marker_leak(tmp_path, ca):
     sql = FakeSql()
     stop_event = threading.Event()

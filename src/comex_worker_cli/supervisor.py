@@ -204,6 +204,15 @@ class Supervisor:
                 pass
         return EXIT_FAILURE
 
+    def _finish_clean_stop(self, started_utc: str) -> int:
+        self._state(state="stopped", failure_class="clean_stop", failure_category=None, exit_code=0, started_utc=started_utc, child_pid=None)
+        if self.logger is not None:
+            try:
+                self.logger.emit("service_stopped", instance=self.instance_name, clean=True)
+            except Exception:
+                pass
+        return EXIT_OK
+
     def _validate_config(self, config: InstanceConfig) -> str | None:
         if config.server_url != FIXED_SERVER_URL:
             return "bad_config"
@@ -245,6 +254,8 @@ class Supervisor:
         logger = EventLogger(instance=self.instance_name, writer=writer, scrubber=scrubber, now_fn=self.now_iso)
         self.logger = logger
         started_utc = self.now_iso()
+        if stop_event.is_set():
+            return self._finish_clean_stop(started_utc)
         process = None
         job = None
         reader: threading.Thread | None = None
@@ -313,8 +324,7 @@ class Supervisor:
             except Exception:
                 pass
             if stop_event.is_set():
-                self._state(state="stopped", failure_class="clean_stop", failure_category=None, exit_code=0, started_utc=started_utc, child_pid=None)
-                return EXIT_OK
+                return self._finish_clean_stop(started_utc)
             args = [str(python), "-I", "-u", str(self.instance_dir / "worker.py")]
             self._state(state="starting", started_utc=started_utc, child_pid=None)
             try:
@@ -363,7 +373,9 @@ class Supervisor:
                 except Exception:
                     exit_code_now = 1
                 if exit_code_now is not None:
-                    # Child exited without a stop request.
+                    # A planned stop wins over a simultaneous child exit.
+                    if stop_event.is_set():
+                        return self._stop_child(process, job, reader, started_utc)
                     break
                 if stop_event.is_set():
                     return self._stop_child(process, job, reader, started_utc)
