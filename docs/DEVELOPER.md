@@ -53,6 +53,32 @@ On Linux/macOS the non-Windows `System` boundary supports read-only discovery, v
 - Install e2e: `COMEX_E2E=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -q tests/test_e2e_install.py`. It builds the wheel, builds a host wheelhouse from `requirements-cli.lock`, creates a fresh venv, installs with `--no-index --require-hashes`, and runs the installed `worker`/`comex-worker` commands. It needs network to download pinned wheels unless `COMEX_E2E_WHEELHOUSE` points to an existing wheelhouse.
 - Build: `python scripts/build_release.py --out-dir dist`. Evidence: `scripts/record_release_evidence.py`.
 
+### Native Windows verification with no package index
+
+Use Windows x64 and CPython 3.12. Obtain `wheelhouse.zip` and `SHA256SUMS` from a pinned project release (see [Installation](INSTALLATION.md)), or use an approved site wheelhouse. For a release archive, compare `Get-FileHash .\wheelhouse.zip -Algorithm SHA256` with its entry in `SHA256SUMS` before extraction. Put only dependency wheels in `$deps`. Exclude `comex_worker_cli-*.whl`: the install test builds and hash-checks its own wheel from the checkout.
+
+From the repository root in PowerShell, with `$deps` set to that local directory and no existing `.venv`:
+
+```powershell
+& (uv python find --offline 3.12) -m venv .venv
+$python = '.\.venv\Scripts\python.exe'
+& $python -m pip --isolated install --disable-pip-version-check --no-index --find-links $deps `
+    --only-binary=:all: --require-hashes --no-deps `
+    -r requirements-cli.lock -r src/comex_worker_cli/runtime_assets/requirements-worker.lock
+& $python -m pip check
+```
+
+Stop if a command fails. The release wheelhouse does not include pytest. Use pytest and its dependencies from the approved offline test-tool source; do not fall back to a public package index. No editable install or build backend is needed for these checks.
+
+```powershell
+$env:PYTHONPATH = 'src;tests'
+& $python -m pytest -q -m 'not windows and not staging'
+$env:COMEX_E2E_WHEELHOUSE = $deps
+& $python -m pytest -q tests/test_e2e_install.py
+```
+
+Use LF lock files for the wheel build. If Bash is on `PATH`, use Git Bash rather than the WSL launcher for the completion syntax check.
+
 ## Agent discovery
 
 `worker commands --json` returns the versioned command catalog: global options, paths, mutating/apply/elevation flags, option inputs, examples, exit codes, result schema, security defaults and fixture commands. `worker completion powershell` / `bash` / `zsh` / `fish` emit completions. PowerShell exit codes: `worker run status --json | Out-Host; $code = $LASTEXITCODE; if ($code -ne 0) { exit $code }`. A separate agent server or new-task template is unnecessary for this stable local CLI; catalog/catalog tests keep it discoverable.
