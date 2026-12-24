@@ -10,6 +10,10 @@ Implemented in this repository: CLI, hardened SDK runtime, Windows service host/
 
 ### Install (Windows x64, CPython 3.12, elevated PowerShell)
 
+    powershell -c "irm https://github.com/ComEx-dev/comex-worker-cli/releases/latest/download/install.ps1 | iex"
+
+Or via the same release asset with curl:
+
     curl.exe -fsSL https://github.com/ComEx-dev/comex-worker-cli/releases/latest/download/install.ps1 | powershell.exe -NoProfile -ExecutionPolicy Bypass -File -
 
 Public release installer and hash-checked wheelhouse. See [Installation](docs/INSTALLATION.md).

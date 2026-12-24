@@ -2,9 +2,15 @@
 
 ## Public release install (Windows x64, CPython 3.12)
 
+Run in an elevated PowerShell:
+
+    powershell -c "irm https://github.com/ComEx-dev/comex-worker-cli/releases/latest/download/install.ps1 | iex"
+
+The same in-memory installer via curl:
+
     curl.exe -fsSL https://github.com/ComEx-dev/comex-worker-cli/releases/latest/download/install.ps1 | powershell.exe -NoProfile -ExecutionPolicy Bypass -File -
 
-Run from an elevated PowerShell. The installer fetches the latest GitHub release assets (`SHA256SUMS`, `wheelhouse.zip`, `requirements-cli.lock`), verifies hashes, extracts the pinned wheelhouse, and installs with `--no-index --find-links <wheelhouse> --only-binary=:all: --require-hashes --no-deps` (no package index is contacted). It runs `pip check`, imports `comex_worker_cli` and `httpx`, and checks `worker --version`.
+The installer runs in memory with no script path or arguments and resolves `SHA256SUMS`, `wheelhouse.zip` and `requirements-cli.lock` from `https://github.com/ComEx-dev/comex-worker-cli/releases/latest/download`. It verifies hashes, extracts the pinned wheelhouse, and installs with `--no-index --find-links <wheelhouse> --only-binary=:all: --require-hashes --no-deps` (no package index is contacted). It runs `pip check`, imports `comex_worker_cli` and `httpx`, and checks `worker --version`.
 
 Prerequisites: Windows x64; 64-bit CPython 3.12 (`py -3.12`); elevated PowerShell; HTTPS access to GitHub release assets. `.github/workflows/release.yml` publishes the wheel, `wheelhouse.zip`, `install.ps1`, `requirements-cli.lock` and `SHA256SUMS` on `v*` tag push or release publish. Public installation covers the CLI only; continue with the approved route/CA configuration.
 
