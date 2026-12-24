@@ -37,8 +37,11 @@ try {
 if ($LASTEXITCODE -ne 0) { throw "pip check failed." }
 & $pythonExe @pythonArgs -c "import comex_worker_cli, httpx; print('imports ok')"
 if ($LASTEXITCODE -ne 0) { throw "Import verification failed." }
-$worker = Get-Command worker -ErrorAction SilentlyContinue
-if ($null -eq $worker) { throw "worker is not on PATH in this shell." }
-worker --version
+$scriptsDir = & $pythonExe @pythonArgs -c "import sysconfig; print(sysconfig.get_path('scripts'))"
+if ($LASTEXITCODE -ne 0) { throw "Could not locate the selected Python scripts directory." }
+$worker = Join-Path $scriptsDir "worker.exe"
+if (-not (Test-Path -LiteralPath $worker -PathType Leaf)) { throw "worker is missing from the selected Python scripts directory." }
+& $worker --version
 if ($LASTEXITCODE -ne 0) { throw "worker --version failed." }
+Write-Host "For a fresh shell, add $scriptsDir to PATH or activate the selected environment."
 Write-Host "next: worker init --sql-host <sql-fqdn> --sql-database <db> --ca-bundle $CaBundle --apply"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import sys
 import threading
 import time
@@ -430,12 +431,20 @@ def run_cli(
         if not rest:
             return _emit_error(WorkerError(ErrorCode.USAGE, "worker plan requires a mutating command."), "plan", gopts, out, err)
     parser = build_parser()
+    help_output = io.StringIO() if (gopts.json_mode or gopts.jsonl_mode) and any(t in ("--help", "-h") for t in rest) else None
+    if help_output is not None:
+        CliParser.output_stream = help_output
     try:
         ns = parser.parse_args(rest)
     except SystemExit as exc:
-        return int(exc.code) if isinstance(exc.code, int) else 0
+        code = int(exc.code) if isinstance(exc.code, int) else 0
+        if code == 0 and help_output is not None:
+            return _emit_result(CommandResult(data={"help": help_output.getvalue()}, human=help_output.getvalue()), "help", gopts, out)
+        return code
     except WorkerError as exc:
         return _emit_error(exc, _label_for(("plan",) if plan_mode else ("",), False), gopts, out, err)
+    finally:
+        CliParser.output_stream = out
     command = getattr(ns, "command", None)
     if not command:
         if gopts.json_mode or gopts.jsonl_mode:
@@ -555,6 +564,10 @@ def _run_dispatch(
 
 
 def main() -> int:
+    if any(arg in ("--json", "--jsonl") for arg in sys.argv[1:]):
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8")
     return run_cli()
 
 

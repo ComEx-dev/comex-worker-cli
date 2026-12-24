@@ -467,78 +467,63 @@ def follow_log_records(
     if not path.is_file():
         raise WorkerError(ErrorCode.LOG_UNAVAILABLE, "The selected instance log file is missing.", exit_code=1)
     scrubber = scrubber or SecretScrubber()
-    handle = open(path, "rb")
-    try:
-        inode = os.fstat(handle.fileno()).st_ino
-        size = os.fstat(handle.fileno()).st_size
-        handle.seek(0, os.SEEK_END)
-        buffer = b""
-        discarding = False
+    from .system import default_system
 
-        def _acceptable(record: dict[str, Any]) -> bool:
-            if since is None:
-                return True
-            rtime = _record_time(record)
-            return rtime is not None and rtime >= since
+    system = default_system()
+    initial = path.stat()
+    inode = initial.st_ino
+    offset = initial.st_size
+    buffer = b""
+    discarding = False
 
-        while True:
-            if should_stop is not None and should_stop():
-                return
-            chunk = handle.read(65536)
-            if chunk:
-                buffer += chunk
-                while True:
-                    idx = buffer.find(b"\n")
-                    if idx < 0:
-                        break
-                    raw, buffer = buffer[:idx], buffer[idx + 1:]
-                    if discarding:
-                        discarding = False
-                        continue
-                    if len(raw) > LOG_READ_MAX_LINE_BYTES:
-                        record = {"event": "unparsed_line", "bytes": min(len(raw), LOG_READ_MAX_LINE_BYTES), "truncated": True}
-                        if _acceptable(record):
-                            yield record
-                        continue
-                    record = _sanitize_log_bytes(raw, scrubber=scrubber, truncated=False)
-                    if record is None:
-                        continue
-                    if _acceptable(record):
-                        yield record
-                if len(buffer) > LOG_READ_MAX_LINE_BYTES:
-                    if not discarding:
-                        record = {"event": "unparsed_line", "bytes": len(buffer), "truncated": True}
-                        if _acceptable(record):
-                            yield record
-                        discarding = True
+    def _acceptable(record: dict[str, Any]) -> bool:
+        if since is None:
+            return True
+        rtime = _record_time(record)
+        return rtime is not None and rtime >= since
+
+    while True:
+        if should_stop is not None and should_stop():
+            return
+        try:
+            with system.open_log_follow(path) as handle:
+                current = os.fstat(handle.fileno())
+                if current.st_ino != inode or current.st_size < offset:
+                    inode = current.st_ino
+                    offset = 0
                     buffer = b""
-                continue
-            if should_stop is not None and should_stop():
-                return
-            try:
-                current_stat = os.stat(path)
-            except OSError:
-                sleep(poll_interval)
-                continue
-            if current_stat.st_ino != inode or current_stat.st_size < size:
-                handle.close()
-                try:
-                    handle = open(path, "rb")
-                except OSError:
-                    break
-                inode = os.fstat(handle.fileno()).st_ino
-                size = os.fstat(handle.fileno()).st_size
-                buffer = b""
+                    discarding = False
+                handle.seek(offset)
+                chunk = handle.read(65536)
+                offset = handle.tell()
+        except OSError:
+            sleep(poll_interval)
+            continue
+        if not chunk:
+            sleep(poll_interval)
+            continue
+        buffer += chunk
+        while True:
+            idx = buffer.find(b"\n")
+            if idx < 0:
+                break
+            raw, buffer = buffer[:idx], buffer[idx + 1:]
+            if discarding:
                 discarding = False
                 continue
-            size = current_stat.st_size
-            sleep(poll_interval)
-    finally:
-        try:
-            if handle is not None:
-                handle.close()
-        except Exception:
-            pass
+            if len(raw) > LOG_READ_MAX_LINE_BYTES:
+                record = {"event": "unparsed_line", "bytes": min(len(raw), LOG_READ_MAX_LINE_BYTES), "truncated": True}
+            else:
+                record = _sanitize_log_bytes(raw, scrubber=scrubber, truncated=False)
+            if record is not None and _acceptable(record):
+                yield record
+        if len(buffer) > LOG_READ_MAX_LINE_BYTES:
+            if not discarding:
+                record = {"event": "unparsed_line", "bytes": len(buffer), "truncated": True}
+                if _acceptable(record):
+                    yield record
+                discarding = True
+            buffer = b""
 
 
 def format_log_human(record: dict[str, Any]) -> str:

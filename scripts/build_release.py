@@ -197,7 +197,7 @@ def verify_wheel(wheel_path: Path) -> None:
         if _sha256(archive.read(f"{PACKAGE}/runtime_assets/requirements-cli.lock")) != manifest["cli_lock_sha256"]:
             raise RuntimeError("Shipped CLI lock hash does not match the release manifest.")
         for pin in REQUIRED_PINS:
-            if not re.search(rf"(?mi)^{re.escape(pin)}==[^\s]+ \\\n", worker_lock):
+            if not re.search(rf"(?mi)^{re.escape(pin)}==[^\s]+ \\\r?\n", worker_lock):
                 raise RuntimeError(f"Worker lock is missing required pinned dependency: {pin}")
         if "--hash=sha256:" not in worker_lock:
             raise RuntimeError("Worker lock has no hashes.")

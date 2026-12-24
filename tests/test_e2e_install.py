@@ -164,3 +164,41 @@ def test_installation_and_command_usage(installed_cli: dict[str, Path]):
         denied = _worker(installed, "--root", str(installed["root"]), "init", "--sql-host", "sql.hecvncomex.com", "--sql-database", "Comex", "--apply", "--json")
         assert denied.returncode == 2 and _json_output(denied)["error"]["code"] == "E_NOT_WINDOWS"
         assert not installed["root"].exists()
+
+
+def test_native_agent_json_help_and_redirected_unicode(installed_cli):
+    """COWC-5: installed agent output stays framed and UTF-8 on Windows."""
+    for args in (("--help", "--json"), ("run", "status", "--help", "--json")):
+        result = _worker(installed_cli, *args)
+        assert result.returncode == 0
+        assert "usage: worker" in _json_output(result)["data"]["help"]
+    env = dict(CLEAN_ENV, PYTHONIOENCODING="cp1252")
+    result = subprocess.run(
+        [str(installed_cli["worker"]), "init", "--sql-host", "sql.hecvncomex.com",
+         "--sql-database", "Comex", "--root", str(installed_cli["base"] / "Việt-Đ"), "--json"],
+        capture_output=True, env=env, timeout=30, check=False,
+    )
+    assert result.returncode == 0
+    payload = json.loads(result.stdout.decode("utf-8"))
+    assert "Việt-Đ" in payload["data"]["instance_dir"]
+    assert result.stderr == b""
+
+
+@pytest.mark.skipif(os.name != "nt", reason="native Windows installer")
+def test_offline_installer_uses_selected_unactivated_venv(installed_cli, tmp_path):
+    """COWC-5: installation must verify the selected venv without PATH activation."""
+    wheelhouse = tmp_path / "wheelhouse"
+    source = Path(os.environ["COMEX_E2E_WHEELHOUSE"]) if os.environ.get("COMEX_E2E_WHEELHOUSE") else installed_cli["base"] / "wheelhouse"
+    shutil.copytree(source, wheelhouse)
+    shutil.copy(next((installed_cli["base"] / "dist").glob("comex_worker_cli-*.whl")), wheelhouse)
+    ca = tmp_path / "approved-ca.pem"
+    ca.write_text("placeholder for local installation check", encoding="ascii")
+    env = dict(CLEAN_ENV)
+    env["PATH"] = os.pathsep.join(part for part in env.get("PATH", "").split(os.pathsep)
+                                  if part.lower() != str(installed_cli["worker"].parent).lower())
+    result = _run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                   "-File", str(ROOT / "deploy/windows/install-worker.ps1"),
+                   "-Wheelhouse", str(wheelhouse), "-CaBundle", str(ca),
+                   "-Python", str(installed_cli["python"])], env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "worker 0.1.0" in result.stdout

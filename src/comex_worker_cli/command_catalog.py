@@ -13,7 +13,7 @@ GLOBAL_OPTIONS = [
     {"name": "no_input", "flags": ["--no-input"], "type": "boolean", "description": "Fail closed with a stable precondition error instead of prompting."},
     {"name": "version", "flags": ["--version"], "type": "boolean", "description": "Print the CLI version and exit."},
     {"name": "plan", "flags": ["--plan"], "type": "boolean", "description": "Return a side-effect-free plan for a named mutation (same as worker plan <mutation>)."},
-    {"name": "help", "flags": ["--help", "-h"], "type": "boolean", "description": "Show readable help and examples."},
+    {"name": "help", "flags": ["--help", "-h"], "type": "boolean", "description": "Show help and examples; machine output includes help text in data.help."},
 ]
 
 INSTANCE_OPT = {"name": "instance", "flags": ["--instance"], "type": "string", "description": "Named instance slot; omitted selects the default instance."}

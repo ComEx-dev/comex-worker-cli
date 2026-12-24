@@ -35,7 +35,7 @@ The production wheel is `py3-none-any`; `requirements-cli.lock` marks `pywin32==
 
 Worker and CLI dependencies have hashed locks: requirements-cli.lock (httpx==0.29.0, transitive pure wheels, pywin32==312 win_amd64 cp312) and src/comex_worker_cli/runtime_assets/requirements-worker.lock (conductor-python==2.1.0, pyodbc==5.5.0, httpx==0.29.0, pywin32==312 and full transitive closure with hashes). CPython is pinned to x64 3.12 (deployments use py -3.12); wheel coverage is checked in tests.
 
-Build a production wheel with .venv/bin/python scripts/build_release.py --out-dir dist --source-revision <sha>. It rejects tests/fakes/devtools/secret files and proves worker asset, worker lock and CLI lock hashes in the wheel manifest. Prepare an offline wheelhouse with scripts/build_wheelhouse.py --out dist/wheelhouse (verifies lock hashes, includes exact win_amd64 cp312 wheels). Deploy with deploy/windows/install-worker.ps1: pip install runs only with --no-index --find-links <wheelhouse> --only-binary=:all: --require-hashes --no-deps (no public fallback), followed by pip check, import check, PATH resolution and worker --version.
+Build a production wheel with .venv/bin/python scripts/build_release.py --out-dir dist --source-revision <sha>. It rejects tests/fakes/devtools/secret files and proves worker asset, worker lock and CLI lock hashes in the wheel manifest. Prepare an offline wheelhouse with scripts/build_wheelhouse.py --out dist/wheelhouse (verifies lock hashes, includes exact win_amd64 cp312 wheels). Deploy with deploy/windows/install-worker.ps1: pip install runs only with --no-index --find-links <wheelhouse> --only-binary=:all: --require-hashes --no-deps (no public fallback), followed by pip check, import check and worker --version from the selected Python scripts directory.
 
 ## pip trust/proxy and endpoint control
 
@@ -46,7 +46,11 @@ Build a production wheel with .venv/bin/python scripts/build_release.py --out-di
 ## Fresh shell checks
 
     py -3.12 -m pip install --no-index --find-links C:\ComEx\wheelhouse --only-binary=:all: --require-hashes --no-deps -r requirements-cli.lock
-    py -3.12 -m pip install --no-index --find-links C:\ComEx\wheelhouse --only-binary=:all: --require-hashes --no-deps comex-worker-cli==0.1.0
+    $wheel = Get-Item C:\ComEx\wheelhouse\comex_worker_cli-0.1.0-py3-none-any.whl
+    $hash = (Get-FileHash -LiteralPath $wheel.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    Set-Content -LiteralPath cli-requirement.txt -Encoding ASCII -Value "comex-worker-cli==0.1.0 --hash=sha256:$hash"
+    py -3.12 -m pip install --no-index --find-links C:\ComEx\wheelhouse --only-binary=:all: --require-hashes --no-deps -r cli-requirement.txt
+    Remove-Item cli-requirement.txt
     py -3.12 -m pip check
     where.exe worker
     worker --version

@@ -46,3 +46,5 @@ worker run logs --follow --jsonl emits one sanitized JSON object per log record,
 ## Discovery
 
 worker commands --json returns global options, command paths, mutating/apply/elevation flags, option metadata, examples, exit codes, result schema, error fields, security defaults and fixture commands. worker completion bash|zsh|powershell|fish emits completions. worker --version and --version --json are stable; python -m comex_worker_cli is the module entry point; console scripts are worker and unique alias comex-worker.
+
+Machine-readable help uses the normal result envelope: `worker --help --json` and nested help return their text in `data.help`. JSON and JSONL output use UTF-8 even when redirected on Windows.
