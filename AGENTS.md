@@ -14,7 +14,7 @@ Implementation home `comex-worker-cli`. Design: `docs/design.md`.
 - Network/runtime/retries/SQL → `docs/NETWORK.md`; `docs/TASK_CONTRACT.md`. Fixed allowlist in `limits.py`; fixed read-only probe; no replay ambiguous poll/update.
 - Service/health/inventory/Docker/logs → `docs/LIFECYCLE.md`; `docs/LOGS_METRICS.md`. Ownership before every mutation. Disabled → enable first. Uninstall keeps files. Default removal never deletes shared root.
 - Packaging/install/gateway/CI → `docs/INSTALLATION.md`; `docs/GATEWAY.md`. Hashed locks mandatory; no public fallback; lock changes only with release.
-- Issues/labels/domain → `docs/agents/issue-tracker.md`; `docs/agents/triage-labels.md`; `GLOSSARY.md`.
+- Issues/labels/domain → `docs/agents/issue-tracker.md`; `docs/agents/triage-labels.md`; `GLOSSARY.md`. Triage labels: `needs-triage` maintainer evaluates; `needs-info` await reporter; `ready-for-agent` AFK agent starts; `ready-for-human` human implements; `wontfix` not actioned. `/wayfinder`: `wayfinder:map` map issue; `wayfinder:<research|prototype|grilling|task>` child ticket type.
 
 ## Rules
 - No real secrets/passwords/tokens/htpasswd/task payloads in repo/docs; synthetic markers only.
