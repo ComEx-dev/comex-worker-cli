@@ -1,11 +1,11 @@
 # Task contract (W24)
 
-Fixed task: comex_sql_probe (Conductor task definition pinned in docs/design.md; single read-only probe). Only input is request_id; output is exactly {request_id, sql_ok: true}. Schemas are shipped as src/comex_worker_cli/schemas/probe-input.schema.json and probe-output.schema.json and encoded in probe.py.
+Fixed task: comex_sql_probe (Conductor task definition pinned in docs/design.md; single read-only probe). Input is exactly {"request_id": "<canonical hyphenated UUID>"}; output is exactly {request_id, sql_ok: true}. Schemas are shipped as src/comex_worker_cli/schemas/probe-input.schema.json and probe-output.schema.json and encoded in probe.py. The gateway request body limit is 128 KiB; no other task input is read.
 
 ## request_id rules
 
 - Must be a string UUID in canonical hyphenated 8-4-4-4-12 hexadecimal form (case-insensitive on input, normalized to lowercase canonical form).
-- Braced, urn:, compact or non-string forms are rejected before any SQL call with terminal failure invalid_request_id; no raw input is logged.
+- Braced, urn:, compact or non-string forms are rejected before any SQL call with terminal failure invalid_request_id; missing or unknown input keys are rejected before any SQL call with terminal failure invalid_request_input; no raw input is logged.
 - The result echoes the canonical request_id and sql_ok true; any extra keys or false/missing values are rejected as unexpected_result before update.
 
 ## SQL target/connection
@@ -22,7 +22,9 @@ Fixed task: comex_sql_probe (Conductor task definition pinned in docs/design.md;
 
 ## Idempotency and routing
 
-The probe is read-only (no row writes); replaying an identical request_id is safe and validates the minimal result. No write task may be added without an idempotency strategy keyed by request_id. Workers for different logical SQL targets must not share a queue; the current deployment has one logical target and one task type. Duplicate local worker IDs are rejected; gateway identity/queue scope verification is staging evidence (W22).
+The probe is read-only (no row writes); replaying an identical request_id is safe and validates the minimal result. A write task may not be added until its contract defines request_id-keyed idempotency, including duplicate-result semantics, retention and failure atomicity.
+
+Queue scope (W24): one logical target is one worker gateway deployment, task type comex_sql_probe and one SQL Server host/database; one queue serves exactly one logical target, and every worker approved for that queue must target it. A second SQL target requires its own approved Conductor task type/route/queue; incompatible targets must never share a queue. The CLI pins one SQL target and the fixed task type and does not multiplex or route; queue membership and routing are gateway/Conductor-owned. The current deployment has one logical target and one task type. Duplicate local worker IDs are rejected; queue-scope peer-isolation verification is staging evidence tracked under W22/W23.
 
 ## Deadline and duplicate handling (W03)
 

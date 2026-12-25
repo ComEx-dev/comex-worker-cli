@@ -350,26 +350,29 @@ def _validate_env(env: dict[str, str]) -> dict[str, Any]:
     }
 
 
-def _make_probe(adapter: SqlAdapter, connection: str, observer: HealthObserver):
+def _make_probe(adapter: SqlAdapter, connection: str):
+    from conductor.client.http.models.task import Task
     from conductor.client.worker.exception import NonRetryableException
 
     base_probe = make_probe_callable(adapter, connection)
 
-    def probe(request_id: str):
+    def probe(task):
+        data = getattr(task, "input_data", None)
         try:
-            return base_probe(request_id)
+            return base_probe(data)
         except ProbeFailure as exc:
             if exc.terminal:
                 raise NonRetryableException(exc.category) from None
             raise RuntimeError(exc.category) from None
-        except ProbeInputError:
-            raise NonRetryableException("invalid_request_input") from None
+        except ProbeInputError as exc:
+            category = str(exc) if str(exc) in {"invalid_request_id", "invalid_request_input"} else "invalid_request_input"
+            raise NonRetryableException(category) from None
         except Exception:
             # Never forward raw driver/exception text into SDK task logs.
             raise RuntimeError("sql_error") from None
 
     # runtime_worker uses postponed annotations; the SDK inspects real types.
-    probe.__annotations__ = {"request_id": str}
+    probe.__annotations__ = {"task": Task}
     return probe
 
 
@@ -501,7 +504,7 @@ def run_worker(
         from .sdk_policy import build_policy_task_runner
 
         sql_adapter = adapter or PyodbcSqlAdapter()
-        probe = _make_probe(sql_adapter, cfg["connection"], observer)
+        probe = _make_probe(sql_adapter, cfg["connection"])
         worker = Worker(
             task_definition_name=FIXED_TASK_TYPE,
             execute_function=probe,

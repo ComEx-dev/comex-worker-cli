@@ -124,3 +124,11 @@ def test_probe_contract_validation_idempotency_and_no_sql_on_invalid_input():
     with pytest.raises((ProbeFailure, WorkerError)):
         execute_probe("123e4567-e89b-12d3-a456-426614174000", FakeAdapter(), "bad connection SECRET")
     assert len(calls) == before
+
+
+def test_route_unavailable_is_retryable():
+    from comex_worker_cli.probe import classify_pyodbc_error
+
+    error = classify_pyodbc_error(RuntimeError("08001", "server was not found"))
+    assert error.category == "route_unavailable"
+    assert error.terminal is False

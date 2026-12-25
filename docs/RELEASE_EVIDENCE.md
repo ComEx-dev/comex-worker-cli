@@ -30,7 +30,7 @@ Evidence format (scripts/record_release_evidence.py): OS/platform/machine, Pytho
 - W19: real network/SQL failure classification under the service identity.
 - W21: isolated staging acceptance and the no-production-queue condition. Windows evidence JSON and single-worker controlled production-window run 51559280948 are recorded, but that run used the production queue under an explicit owner exception; an isolated staging stack remains unbuilt. W03 controlled-window staging fault-injection timing (lost poll, lost update acknowledgement, repeated 503s, reconciliation by task/request ID) is tracked here.
 - W22/W23: rotation/revocation, peer takeover, redelivery/retry timing and measured concurrency. One completion by win-sql-01 is proven in run 51559280948; no peer worker exists. W03 staging fault-injection timing is tracked here.
-- W24: queue-scope proof that only workers approved for the same logical target share the queue; a single-worker completion does not prove isolation and deployment evidence depends on W22/W23.
+- W24: closed 2026-12-25 (#11) — input/output contract, request_id rules, terminal/retryable failures, strict input validation, queue-scope rule and write-task idempotency gate recorded in docs/TASK_CONTRACT.md, docs/GATEWAY.md and the probe schemas; offline tests cover replay, invalid-input-no-SQL and no-leak. Remaining queue-scope peer-isolation proof for one logical target per queue is staging evidence tracked under W22/W23; a single-worker completion does not prove isolation.
 - W28: measured idle/busy polling cost with one and several workers and queue-wide alert thresholds.
 - W29: Docker CLI behavior against the deployed Windows Docker version.
 

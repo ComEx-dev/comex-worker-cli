@@ -4,6 +4,10 @@
 
 deploy/gateway contains the hardened Nginx edge (same three routes only: GET poll, POST update-v2, POST tasks; other paths 404, methods 405; Basic realm ComEx worker; Authorization headers stripped; HTTP/1.1 upstream; proxy_next_upstream off; body limit 128 KiB; access log with UTC timestamp, remote user, method, uri, status, request time only). Compose validates with docker compose -f deploy/gateway/compose.yaml config; it joins the external network comex-conductor-edge (override with COMEX_EDGE_NETWORK) on which the Conductor service is reachable by the alias engine. worker.htpasswd is mounted read-only and must never be committed.
 
+## Queue scope (W24)
+
+One logical target is one gateway deployment, task type comex_sql_probe and one SQL Server host/database. Every worker identity in worker.htpasswd shares that one queue and must target that logical target; a second SQL target requires an approved separate Conductor task type/route/queue (separate edge deployment or route), never a shared queue. The CLI pins one SQL target and the fixed task type and does not route or multiplex. Queue-scope peer-isolation proof (a worker credential cannot claim tasks outside its logical target/queue) remains staging evidence under W22/W23.
+
 ## VPS identity/rotation (W22)
 
 - Keep admin.htpasswd, dagster.htpasswd and worker.htpasswd under separate ownership/permissions; worker.htpasswd root:nginx 0640, not world-readable.

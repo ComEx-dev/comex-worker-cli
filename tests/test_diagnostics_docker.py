@@ -113,7 +113,7 @@ def test_doctor_service_context_sql_classification(env):
     assert checks["service_context"]["status"] == "pass" and checks["service_context"]["evidence"] == "measured"
     assert checks["sql_probe"]["status"] == "pass" and checks["sql_probe"]["detail"] == "read_only_probe_ok"
     assert len(observed) == 1 and "Trusted_Connection=yes" in observed[0] and "Encrypt=yes" in observed[0]
-    for category, terminal in [("tls_failure", True), ("login_denied", True), ("route_unavailable", True), ("database_unavailable", True), ("timeout", False)]:
+    for category, terminal in [("tls_failure", True), ("login_denied", True), ("route_unavailable", False), ("database_unavailable", True), ("timeout", False)]:
         code, parsed = env.fail(["doctor"], None, sql_adapter=RecSql(SqlProbeError(category, terminal=terminal)))
         checks = {c["name"]: c for c in parsed["data"]["checks"]}
         assert checks["sql_probe"]["status"] == "fail"

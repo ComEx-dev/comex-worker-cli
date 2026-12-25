@@ -346,6 +346,48 @@ def test_lost_poll_response_single_attempt_no_replay(tmp_path, ca):
     assert any(e["event"] == "poll_failed" and e["category"] == "timeout" for e in events)
 
 
+@pytest.mark.parametrize(
+    "input_data,expected_reason",
+    [
+        ({"request_id": "123e4567-e89b-12d3-a456-426614174000", "extra": "SECRET_MARKER_EXTRA"}, "invalid_request_input"),
+        ({"request_id": 123}, "invalid_request_id"),
+        ({}, "invalid_request_input"),
+    ],
+)
+def test_strict_task_input_is_terminal_and_makes_no_sql_call(tmp_path, ca, input_data, expected_reason):
+    sql = FakeSql()
+    stop_event = threading.Event()
+    state = {"update": 0}
+    updates = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and "poll/batch" in request.url.path:
+            if state["update"] == 0:
+                task = _task("t1", "unused")
+                task["inputData"] = input_data
+                return httpx.Response(200, json=[task])
+            return httpx.Response(200, json=[])
+        if request.method == "POST" and request.url.path.endswith("/tasks/update-v2"):
+            state["update"] += 1
+            updates.append(json.loads(request.content))
+            return httpx.Response(204)
+        return httpx.Response(404)
+
+    instance_dir = tmp_path / "instance"
+    out = __import__("io").StringIO()
+    env = _env(tmp_path, ca)
+    thread, result = _run_thread(env, tmp_path, transport=httpx.MockTransport(handler), stop_event=stop_event, adapter=sql, out=out)
+    _wait_for(lambda: state["update"] >= 1)
+    stop_event.set()
+    thread.join(timeout=5)
+    assert result.get("code") == 0
+    assert sql.calls == []
+    assert updates[0]["status"] == "FAILED_WITH_TERMINAL_ERROR"
+    assert updates[0]["reasonForIncompletion"] == expected_reason
+    assert "SECRET_MARKER_EXTRA" not in out.getvalue()
+    assert "SECRET_MARKER_EXTRA" not in json.dumps(updates[0])
+
+
 def test_repeated_503_no_automatic_request_replay(tmp_path, ca):
     sql = FakeSql()
     calls = {"poll": 0}

@@ -113,7 +113,7 @@ def classify_pyodbc_error(error: BaseException) -> SqlProbeError:
     if any(word in text for word in ("certificate", "ssl", "tls", "hostname")):
         return SqlProbeError("tls_failure", terminal=True)
     if first.startswith("080") or "server was not found" in text or "network-related" in text:
-        return SqlProbeError("route_unavailable", terminal=True)
+        return SqlProbeError("route_unavailable", terminal=False)
     if first.startswith("HYT"):
         return SqlProbeError("timeout", terminal=False)
     if "database" in text and ("not found" in text or "does not exist" in text or "cannot open" in text):
