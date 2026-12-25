@@ -23,8 +23,8 @@ Public release installer and hash-checked wheelhouse. See [Installation](docs/IN
 The wheel is pure Python and `requirements-cli.lock` marks `pywin32` as Windows-only. Install from a local hashed wheelhouse:
 
     python3.12 -m venv .venv
-    .venv/bin/python -m pip install --no-index --find-links <wheelhouse> --only-binary=:all: --require-hashes --no-deps -r requirements-cli.lock
-    .venv/bin/python -m pip install --no-index --find-links <wheelhouse> --only-binary=:all: --require-hashes --no-deps <hash-pinned-cli-requirement>
+    PIP_CONFIG_FILE=/dev/null .venv/bin/python -m pip --isolated install --no-index --find-links <wheelhouse> --only-binary=:all: --require-hashes --no-deps -r requirements-cli.lock
+    PIP_CONFIG_FILE=/dev/null .venv/bin/python -m pip --isolated install --no-index --find-links <wheelhouse> --only-binary=:all: --require-hashes --no-deps <hash-pinned-cli-requirement>
 
 See [Installation](docs/INSTALLATION.md) for the wheel hash requirement and supported commands. `worker init/auth/run` mutations return `E_NOT_WINDOWS` on non-Windows hosts.
 

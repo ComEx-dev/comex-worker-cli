@@ -51,5 +51,5 @@ prometheus-client==0.27.0 \
     --hash=sha256:1698cdc725dec6256cc9e7080217907ac8dd6cc7fa580eefd11af72c9db10b78
 pyodbc==5.5.0 \
     --hash=sha256:42093f86f5132eca861a21b01b3871c766973b569aeb5716b4ba4a48409228fa
-pywin32==312 \
+pywin32==312 ; sys_platform == "win32" \
     --hash=sha256:b457f6d628a47e8a7346ce22acb7e1a46a4a78b52e1d17e1af56871bd19a93bc

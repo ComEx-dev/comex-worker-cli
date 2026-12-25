@@ -5,14 +5,13 @@ on:
   release:
     types: [published]
 
+concurrency:
+  group: publish-release-${{ github.event.release.tag_name || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    concurrency:
-      group: publish-release-${{ github.event.release.tag_name || github.ref_name }}
-      cancel-in-progress: false
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -21,24 +20,95 @@ jobs:
       - name: Build and verify production wheel
         run: |
           python scripts/build_release.py --out-dir dist --source-revision "$GITHUB_SHA"
-      - name: Build verified offline wheelhouse
+      - name: Build verified offline wheelhouse from the approved index
         run: |
-          python scripts/build_wheelhouse.py --out dist/wheelhouse
+          python scripts/build_wheelhouse.py --index-url https://pypi.org/simple --wheel dist/comex_worker_cli-*.whl --out dist/wheelhouse
       - name: Assemble public installation assets
         run: |
-          cp dist/*.whl dist/wheelhouse/
           cp requirements-cli.lock dist/requirements-cli.lock
           cp deploy/windows/install-public.ps1 dist/install.ps1
           (cd dist/wheelhouse && zip -qr ../wheelhouse.zip .)
           (cd dist && sha256sum *.whl wheelhouse.zip requirements-cli.lock > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
+          name: comex-worker-cli-release-assets
+          path: |
+            dist/comex_worker_cli-*.whl
+            dist/wheelhouse.zip
+            dist/install.ps1
+            dist/requirements-cli.lock
+            dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
           name: comex-worker-cli-wheel
           path: dist/*.whl
+
+  verify-wheelhouse:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: comex-worker-cli-release-assets
+          path: dist
+      - name: Verify release assets and install the wheelhouse
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $expected = @{}
+          foreach ($line in Get-Content -LiteralPath dist/SHA256SUMS) {
+            $parts = $line.Trim() -split "\s+", 2
+            if ($parts.Count -eq 2) { $expected[$parts[1].TrimStart("*")] = $parts[0].ToLowerInvariant() }
+          }
+          foreach ($name in @("wheelhouse.zip", "requirements-cli.lock")) {
+            if (-not $expected.ContainsKey($name)) { throw "SHA256SUMS missing $name" }
+            if ((Get-FileHash -LiteralPath (Join-Path dist $name) -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected[$name]) { throw "SHA256 mismatch for $name" }
+          }
+          Expand-Archive -LiteralPath dist/wheelhouse.zip -DestinationPath dist/wheelhouse-check -Force
+          $cliWheel = Get-ChildItem -LiteralPath dist/wheelhouse-check -Filter "comex_worker_cli-*.whl" | Select-Object -First 1
+          if ($null -eq $cliWheel) { throw "CLI wheel missing from wheelhouse.zip" }
+          if ((Get-FileHash -LiteralPath $cliWheel.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected[$cliWheel.Name]) { throw "SHA256 mismatch for $($cliWheel.Name)" }
+          python -m venv .verify-venv
+          $python = ".verify-venv\Scripts\python.exe"
+          $cliHash = (Get-FileHash -LiteralPath $cliWheel.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "comex-worker-cli==0.1.0 --hash=sha256:$cliHash" | Set-Content -LiteralPath cli-requirement.txt -Encoding ASCII
+          & $python -m pip install --isolated --disable-pip-version-check --no-index --find-links dist/wheelhouse-check --only-binary=:all: --require-hashes --no-deps -r requirements-cli.lock -r src/comex_worker_cli/runtime_assets/requirements-worker.lock -r cli-requirement.txt
+          if ($LASTEXITCODE -ne 0) { throw "wheelhouse install failed" }
+          & $python -m pip check --isolated
+          if ($LASTEXITCODE -ne 0) { throw "pip check failed" }
+          & $python -c "import comex_worker_cli, httpx, conductor, pyodbc; print('imports ok')"
+          if ($LASTEXITCODE -ne 0) { throw "import verification failed" }
+          $versionOutput = (& ".verify-venv\Scripts\worker.exe" --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $versionOutput -ne "worker 0.1.0") { throw "unexpected worker version output: $versionOutput" }
+
+  publish:
+    needs: verify-wheelhouse
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: comex-worker-cli-release-assets
+          path: dist
+      - name: Attest release assets
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: |
+            dist/comex_worker_cli-*.whl
+            dist/wheelhouse.zip
+            dist/requirements-cli.lock
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/*.whl
+            dist/comex_worker_cli-*.whl
             dist/wheelhouse.zip
             dist/install.ps1
             dist/requirements-cli.lock

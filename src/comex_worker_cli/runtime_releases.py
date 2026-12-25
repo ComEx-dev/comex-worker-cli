@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import urllib.parse
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -35,9 +36,17 @@ class RuntimeBuilder:
 class VenvRuntimeBuilder(RuntimeBuilder):
     """Create a release venv from an approved wheelhouse/index with hash checks."""
 
+    PUBLIC_INDEX_HOSTS = frozenset({"pypi.org", "pypi.python.org", "files.pythonhosted.org", "test.pypi.org"})
+
     def __init__(self, python_executable: str | None = None, env: dict[str, str] | None = None) -> None:
         self.python_executable = python_executable or sys.executable
         self.env = env if env is not None else dict(os.environ)
+
+    @staticmethod
+    def _pip_env(env: dict[str, str]) -> dict[str, str]:
+        clean = {key: value for key, value in env.items() if not key.upper().startswith("PIP_")}
+        clean["PIP_CONFIG_FILE"] = os.devnull
+        return clean
 
     def _run(self, args: list[str], *, timeout: float = 600.0) -> None:
         import subprocess
@@ -49,7 +58,7 @@ class VenvRuntimeBuilder(RuntimeBuilder):
                 text=True,
                 timeout=timeout,
                 shell=False,
-                env=self.env,
+                env=self._pip_env(self.env),
                 check=False,
             )
         except (OSError, subprocess.SubprocessError):
@@ -57,7 +66,25 @@ class VenvRuntimeBuilder(RuntimeBuilder):
         if result.returncode != 0:
             raise WorkerError(ErrorCode.RUNTIME_BUILD_FAILED, "Runtime dependency installation or verification failed.")
 
+    def _source_args(self) -> list[str]:
+        wheelhouse = self.env.get("COMEX_WORKER_WHEELHOUSE", "").strip()
+        index_url = self.env.get("COMEX_WORKER_INDEX_URL", "").strip()
+        if wheelhouse:
+            if not Path(wheelhouse).is_dir():
+                raise WorkerError(ErrorCode.RUNTIME_BUILD_FAILED, "Approved worker wheelhouse directory is missing.")
+            return ["--no-index", "--find-links", wheelhouse]
+        if index_url:
+            parsed = urllib.parse.urlsplit(index_url)
+            if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+                raise WorkerError(ErrorCode.RUNTIME_BUILD_FAILED, "COMEX_WORKER_INDEX_URL must be an approved HTTPS internal index without embedded credentials.")
+            host = parsed.hostname.lower().rstrip(".")
+            if host in self.PUBLIC_INDEX_HOSTS or host.endswith((".pypi.org", ".pythonhosted.org")):
+                raise WorkerError(ErrorCode.RUNTIME_BUILD_FAILED, "COMEX_WORKER_INDEX_URL must not point at a public package index.")
+            return ["--index-url", index_url]
+        raise WorkerError(ErrorCode.RUNTIME_BUILD_FAILED, "No approved wheelhouse or index configured; refusing a public package fallback.")
+
     def build(self, stage_dir: Path, lock_file: Path) -> None:
+        source_args = self._source_args()
         venv_dir = stage_dir / ".venv"
         self._run([self.python_executable, "-m", "venv", str(venv_dir)])
         if os.name == "nt":
@@ -68,21 +95,13 @@ class VenvRuntimeBuilder(RuntimeBuilder):
             python = venv_dir / "bin" / "python"
         if not pip.is_file() or not python.is_file():
             raise WorkerError(ErrorCode.RUNTIME_BUILD_FAILED, "Runtime virtual environment is incomplete.")
-        wheelhouse = self.env.get("COMEX_WORKER_WHEELHOUSE", "").strip()
-        index_url = self.env.get("COMEX_WORKER_INDEX_URL", "").strip()
-        if wheelhouse:
-            source_args = ["--no-index", "--find-links", wheelhouse]
-        elif index_url:
-            source_args = ["--index-url", index_url]
-        else:
-            raise WorkerError(ErrorCode.RUNTIME_BUILD_FAILED, "No approved wheelhouse or index configured; refusing a public package fallback.")
         self._run(
             [
-                str(pip), "install", "--disable-pip-version-check", "--require-hashes",
+                str(pip), "install", "--isolated", "--disable-pip-version-check", "--require-hashes",
                 "--only-binary=:all:", *source_args, "-r", str(lock_file),
             ]
         )
-        self._run([str(pip), "check"])
+        self._run([str(pip), "check", "--isolated"])
         self._run([str(python), "-c", "import conductor, pyodbc, httpx"])
 
 

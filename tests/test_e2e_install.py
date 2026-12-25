@@ -18,7 +18,8 @@ if not RUN_E2E:
 
 pytestmark = pytest.mark.e2e
 
-CLEAN_ENV = {key: value for key, value in os.environ.items() if key not in {"PYTHONPATH", "PYTHONHOME"}}
+CLEAN_ENV = {key: value for key, value in os.environ.items() if key not in {"PYTHONPATH", "PYTHONHOME"} and not key.upper().startswith("PIP_")}
+CLEAN_ENV["PIP_CONFIG_FILE"] = os.devnull
 
 
 def _run(args: list[str], **kwargs) -> subprocess.CompletedProcess[str]:
@@ -48,6 +49,10 @@ def installed_cli(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
                 str(ROOT / "requirements-cli.lock"),
                 "--platform",
                 "host",
+                "--index-url",
+                os.environ.get("COMEX_E2E_INDEX_URL", "https://pypi.org/simple"),
+                "--wheel",
+                str(wheel),
                 "--out",
                 str(wheelhouse),
             ],
@@ -62,6 +67,7 @@ def installed_cli(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     assert python.is_file()
 
     install_flags = [
+        "--isolated",
         "--disable-pip-version-check",
         "--no-index",
         "--find-links",
@@ -190,7 +196,15 @@ def test_offline_installer_uses_selected_unactivated_venv(installed_cli, tmp_pat
     wheelhouse = tmp_path / "wheelhouse"
     source = Path(os.environ["COMEX_E2E_WHEELHOUSE"]) if os.environ.get("COMEX_E2E_WHEELHOUSE") else installed_cli["base"] / "wheelhouse"
     shutil.copytree(source, wheelhouse)
-    shutil.copy(next((installed_cli["base"] / "dist").glob("comex_worker_cli-*.whl")), wheelhouse)
+    built_wheel = next((installed_cli["base"] / "dist").glob("comex_worker_cli-*.whl"))
+    shutil.copy(built_wheel, wheelhouse)
+    manifest_path = wheelhouse / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["files"] = [entry for entry in manifest["files"] if entry["file"] != built_wheel.name]
+    manifest["files"].append(
+        {"file": built_wheel.name, "sha256": hashlib.sha256(built_wheel.read_bytes()).hexdigest(), "name": "comex-worker-cli", "version": "0.1.0"}
+    )
+    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     ca = tmp_path / "approved-ca.pem"
     ca.write_text("placeholder for local installation check", encoding="ascii")
     env = dict(CLEAN_ENV)

@@ -188,3 +188,19 @@ def test_windows_service_host_is_importable_and_subclasses_serviceframework():
     import win32serviceutil
 
     assert issubclass(ServiceHost, win32serviceutil.ServiceFramework)
+
+
+def test_windows_installer_scripts_parse_with_powershell_parser():
+    root = Path(__file__).resolve().parents[1]
+    for relative in ("deploy/windows/install-public.ps1", "deploy/windows/install-worker.ps1"):
+        path = str(root / relative).replace("'", "''")
+        script = (
+            "$tokens = $null; $errors = $null; "
+            f"[System.Management.Automation.Language.Parser]::ParseFile('{path}', [ref]$tokens, [ref]$errors) | Out-Null; "
+            "if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }"
+        )
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True, text=True, timeout=60, check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr

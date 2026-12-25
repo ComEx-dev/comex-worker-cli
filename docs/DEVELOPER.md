@@ -50,7 +50,7 @@ On Linux/macOS the non-Windows `System` boundary supports read-only discovery, v
 - Offline suite: `PYTHONPATH=src:tests .venv/bin/python -m pytest -q -m "not windows and not staging"`.
 - Windows: `python -m pytest -q -m windows` on a real x64 Windows host (DPAPI, ACL, Job Object, SCM read, service host, `TaskHandler` spawn import/listener pickling).
 - Staging: `python -m pytest -q -m staging` or `scripts/staging_queue_acceptance.py` against an isolated staging queue/approved window. No production queue.
-- Install e2e: `COMEX_E2E=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -q tests/test_e2e_install.py`. It builds the wheel, builds a host wheelhouse from `requirements-cli.lock`, creates a fresh venv, installs with `--no-index --require-hashes`, and runs the installed `worker`/`comex-worker` commands. It needs network to download pinned wheels unless `COMEX_E2E_WHEELHOUSE` points to an existing wheelhouse.
+- Install e2e: `COMEX_E2E=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -q tests/test_e2e_install.py`. It builds the wheel, builds a host wheelhouse from `requirements-cli.lock` and the built CLI wheel through an approved `--index-url` (override with `COMEX_E2E_INDEX_URL`), creates a fresh venv, installs with `--no-index --require-hashes`, and runs the installed `worker`/`comex-worker` commands. It needs network to the approved index to download pinned wheels unless `COMEX_E2E_WHEELHOUSE` points to an existing wheelhouse.
 - Build: `python scripts/build_release.py --out-dir dist`. Evidence: `scripts/record_release_evidence.py`.
 
 ### Native Windows verification with no package index
@@ -62,6 +62,7 @@ From the repository root in PowerShell, with `$deps` set to that local directory
 ```powershell
 & (uv python find --offline 3.12) -m venv .venv
 $python = '.\.venv\Scripts\python.exe'
+$env:PIP_CONFIG_FILE = 'nul'
 & $python -m pip --isolated install --disable-pip-version-check --no-index --find-links $deps `
     --only-binary=:all: --require-hashes --no-deps `
     -r requirements-cli.lock -r src/comex_worker_cli/runtime_assets/requirements-worker.lock

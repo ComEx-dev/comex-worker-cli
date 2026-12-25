@@ -232,7 +232,7 @@ The release-built lock uses the verified top-level pins (V deployment doc §6):
 conductor-python==2.1.0
 pyodbc==5.5.0
 httpx==0.29.0
-pywin32==<release pin>   # service host; pin is A6
+pywin32==<release pin> ; sys_platform == "win32"   # service host; pin is A6
 ```
 
 ### 4.4 Windows service registration — design (A5–A7, A15, A20)
@@ -306,10 +306,10 @@ Ordered checks/steps (A13, A9, A4):
 
 1. Windows x64, elevated, CLI running under CPython 3.12 (A2), ODBC Driver 18 present, CA bundle readable, root writable.
 2. Unauthenticated preflight before any write; requires HTTP/1.1 401 with realm `ComEx worker` (V).
-3. Ensure shared `.venv` and `requirements.lock`; write/repair per-instance `worker.py`, `worker_service.py`, `config.json`, `logs\` according to instance selection. Record hashes of bundled/generated files in config.
+3. Ensure shared `.venv` and `requirements.lock` from the approved source (`COMEX_WORKER_WHEELHOUSE` or `COMEX_WORKER_INDEX_URL`; no public pip fallback); write/repair per-instance `worker.py`, `worker_service.py`, `config.json`, `logs\` according to instance selection. Record hashes of bundled/generated files in config.
 4. Print change summary and next step (`worker auth`); exit 0 when artifacts exist and preflight passed.
 
-Failures before step 3 change nothing. A partial step-3 artifact is repaired on rerun. Locally edited generated files abort with exit 2 unless `--force`, which first copies to `<name>.bak-<UTC timestamp>`. `init` never restarts an installed service.
+Failures before step 3 change nothing. A step-3 release-build failure may leave the base root and `locks\root.lock` created, but writes no instance files or config and registers no service; the existing releases remain intact. A partial step-3 artifact is repaired on rerun. Locally edited generated files abort with exit 2 unless `--force`, which first copies to `<name>.bak-<UTC timestamp>`. `init` never restarts an installed service.
 
 ### 5.3 `worker auth` — design (A8, A9, A10, A16, A19)
 
@@ -383,7 +383,7 @@ Exit 0 when no check is FAIL; exit 1 if any FAIL, with one-line remedies. Docker
 | # | Where | Action | Effect / proof |
 |---|---|---|---|
 | 0 | VPS | Add the worker id to `/etc/comex-conductor/worker.htpasswd` (no `-c`) with `htpasswd -B -C 10` | Gateway accepts that credential; `nginx -t` passes |
-| 1 | Windows | `py -3.12 -m pip install comex-worker-cli` (A1) | `worker --version` works |
+| 1 | Windows | `install.ps1` from the approved release (or `deploy/windows/install-worker.ps1` from an approved wheelhouse) (A1) | `pip check` passes; `worker --version` and `comex-worker --version` print `worker 0.1.0` in a fresh shell |
 | 2 | Windows | `worker init` | Preconditions + unauthenticated preflight (HTTP/1.1 401 realm `ComEx worker`); venv, lock, files, config, logs dir written |
 | 3 | Windows | `worker auth --worker-id <id>` | Worker id in config; password in DPAPI `credentials.bin`; optional authenticated poll; no Conductor registration call |
 | 4 | Windows | `worker run --account DOMAIN\user` | Windows service registered (auto start, recovery) and started; state `SERVICE_RUNNING` |
@@ -478,7 +478,7 @@ worker run start --instance win-sql-02
 
 | # | Assumption | Impact if wrong |
 |---|---|---|
-| A1 | Distribution `comex-worker-cli` v0.1.0, console script `worker`, installed from the approved index; wheel bundles `worker.py` and a release-built lock; CLI deps `httpx==0.29.0`, `pywin32` (release pin), stdlib | Install command, packaging and dependencies change |
+| A1 | Distribution `comex-worker-cli` v0.1.0, console script `worker`, installed from the approved release installer/wheelhouse or approved internal index with no public fallback; wheel bundles `worker.py` and a release-built lock; CLI deps `httpx==0.29.0`, `pywin32` (release pin), stdlib | Install command, packaging and dependencies change |
 | A2 | CLI and worker venv run on 64-bit CPython 3.12 (deployment pins `py -3.12`; SDK supports a wider range) | Support matrix and interpreter check change |
 | A3 | Default root `C:\ComEx\ConductorWorker`; default CA bundle `C:\ComEx\trust\approved-ca-bundle.pem` | Config/service paths change |
 | A4 | Generated files `worker_service.py`, `config.json`, `credentials.bin`, `logs\worker.log` under root | File layout changes |
