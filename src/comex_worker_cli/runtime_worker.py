@@ -392,11 +392,14 @@ def build_worker_environment(
     """Construct the strict allowlisted child environment."""
     source = base_env if base_env is not None else dict(os.environ)
     env: dict[str, str] = {}
-    for key in ("SystemRoot", "SystemDrive", "WINDIR", "TEMP", "TMP"):
+    for key in ("SystemDrive", "WINDIR", "TEMP", "TMP"):
         if key in source:
             env[key] = source[key]
-    # Constrain PATH to system locations only.
-    system_root = source.get("SystemRoot", r"C:\Windows")
+    system_root = source.get("SystemRoot", source.get("SYSTEMROOT"))
+    if system_root is not None:
+        env["SystemRoot"] = system_root
+    else:
+        system_root = r"C:\Windows"
     env["PATH"] = f"{system_root}\\System32;{system_root}"
     env.update({
         "PYTHONUNBUFFERED": "1",
