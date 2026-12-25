@@ -23,3 +23,8 @@ Fixed task: comex_sql_probe (Conductor task definition pinned in docs/design.md;
 ## Idempotency and routing
 
 The probe is read-only (no row writes); replaying an identical request_id is safe and validates the minimal result. No write task may be added without an idempotency strategy keyed by request_id. Workers for different logical SQL targets must not share a queue; the current deployment has one logical target and one task type. Duplicate local worker IDs are rejected; gateway identity/queue scope verification is staging evidence (W22).
+
+## Deadline and duplicate handling (W03)
+
+- Task attempt timeout 90 s, response timeout 75 s, retryCount 1 with 15 s fixed delay (worst-case task activity 195 s), workflow hard stop 300 s; worker SQL connect 10 s and statement 30 s.
+- A lost poll response or lost update acknowledgement is not replayed. A server retry may execute the read-only probe again with the same request_id; late/duplicate update-v2 for the same task cannot corrupt the result (agreed 2026-12-25, issue #13). Staging fault-injection timing is tracked under W21/W23.

@@ -19,7 +19,7 @@ Evidence format (scripts/record_release_evidence.py): OS/platform/machine, Pytho
 ## Remaining gaps
 
 - W02: approved Zscaler forwarding mode identification and service-identity cold boot/sign-out/reconnect checks; browser/redirect/TLS behavior at the real gateway.
-- W03: server-owner agreement on single-attempt lost poll/update reconciliation policy. One single-worker timing was measured (3.241s, run 51559280948); fault-injection and reconciliation timing remain offline-only.
+- W03: closed 2026-12-25 (#13) with the server-owner agreement on single-attempt no-replay, duplicate read-only execution and the deadline model recorded in docs/NETWORK.md and docs/TASK_CONTRACT.md. Evidence: offline fault tests (lost poll, lost update acknowledgement, repeated 503; one attempt, no duplicate) and one single-worker 3.241 s timing (run 51559280948). Remaining: controlled-window staging fault-injection timing, tracked under W21/W23.
 - W04: no remaining offline or Job Object gap; real SCM stop/recovery remains under W05.
 - W05: hosted-runner real SCM runs now prove service host error reporting, 5/15/60 s recovery, no-action cap, clean-stop no-recovery, and missing logon right (run 51617041161). Still unproven: install under the real production service account, reboot without login, durable disable and clean reinstall on the real host.
 - W07: SQL Server TLS/login/FQDN/read-only probe under the real service identity.
@@ -28,8 +28,8 @@ Evidence format (scripts/record_release_evidence.py): OS/platform/machine, Pytho
 - W10: repeatable unattended run using available real service credentials. Offline --no-input, missing-input and password-file tests pass.
 - W13: clean restricted-network install from the approved wheelhouse and proxy/trust behavior.
 - W19: real network/SQL failure classification under the service identity.
-- W21: isolated staging acceptance and the no-production-queue condition. Windows evidence JSON and single-worker controlled production-window run 51559280948 are recorded, but that run used the production queue under an explicit owner exception; an isolated staging stack remains unbuilt.
-- W22/W23: rotation/revocation, peer takeover, redelivery/retry timing and measured concurrency. One completion by win-sql-01 is proven in run 51559280948; no peer worker exists.
+- W21: isolated staging acceptance and the no-production-queue condition. Windows evidence JSON and single-worker controlled production-window run 51559280948 are recorded, but that run used the production queue under an explicit owner exception; an isolated staging stack remains unbuilt. W03 controlled-window staging fault-injection timing (lost poll, lost update acknowledgement, repeated 503s, reconciliation by task/request ID) is tracked here.
+- W22/W23: rotation/revocation, peer takeover, redelivery/retry timing and measured concurrency. One completion by win-sql-01 is proven in run 51559280948; no peer worker exists. W03 staging fault-injection timing is tracked here.
 - W24: queue-scope proof that only workers approved for the same logical target share the queue; a single-worker completion does not prove isolation and deployment evidence depends on W22/W23.
 - W28: measured idle/busy polling cost with one and several workers and queue-wide alert thresholds.
 - W29: Docker CLI behavior against the deployed Windows Docker version.
