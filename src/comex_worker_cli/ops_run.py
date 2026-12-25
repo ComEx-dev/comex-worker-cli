@@ -89,6 +89,19 @@ def _assert_identity(fields: dict[str, Any], record: ServiceRecord, *, system=No
     return mismatches
 
 
+def _require_install_complete(fields: dict[str, Any]) -> None:
+    if (
+        fields.get("setup_phase") != "installed"
+        or not fields.get("image_path")
+        or not fields.get("service_account")
+    ):
+        raise WorkerError(
+            ErrorCode.SERVICE_NOT_INSTALLED,
+            "The service installation is incomplete; rerun worker run install --apply to reconcile it.",
+            exit_code=2,
+        )
+
+
 def _start_service(ctx: OperationContext, name: str) -> str:
     backend = ctx.system.service_backend()
     try:
@@ -374,6 +387,7 @@ def _plan_lifecycle(
         if record is None:
             raise WorkerError(ErrorCode.SERVICE_NOT_INSTALLED, "The service is not installed for this instance.", exit_code=2)
         _assert_identity(fields, record, system=ctx.system)
+        _require_install_complete(fields)
         if record.start_type == "disabled":
             raise WorkerError(ErrorCode.SERVICE_DISABLED, "Service is disabled; run worker run enable --apply before starting.", exit_code=2)
         effects = [] if record.state == "running" else [{"action": "start_service", "detail": service}]
@@ -382,12 +396,14 @@ def _plan_lifecycle(
         if record is None:
             raise WorkerError(ErrorCode.SERVICE_NOT_INSTALLED, "The service is not installed for this instance.", exit_code=2)
         _assert_identity(fields, record, system=ctx.system)
+        _require_install_complete(fields)
         effects = [] if record.state == "stopped" else [{"action": "stop_service", "detail": service}]
         return plan_result("run stop", resolved.instance_key, effects, ["windows_x64", "elevated"], extra={"service": service, "would_change": bool(effects), "observed_state": record.state})
     if subcommand == "restart":
         if record is None:
             raise WorkerError(ErrorCode.SERVICE_NOT_INSTALLED, "The service is not installed for this instance.", exit_code=2)
         _assert_identity(fields, record, system=ctx.system)
+        _require_install_complete(fields)
         if record.start_type == "disabled":
             raise WorkerError(ErrorCode.SERVICE_DISABLED, "Service is disabled; run worker run enable --apply before starting.", exit_code=2)
         effects = [{"action": "stop_service", "detail": service}, {"action": "start_service", "detail": service}]
@@ -396,6 +412,7 @@ def _plan_lifecycle(
         if record is None:
             raise WorkerError(ErrorCode.SERVICE_NOT_INSTALLED, "The service is not installed for this instance.", exit_code=2)
         _assert_identity(fields, record, system=ctx.system)
+        _require_install_complete(fields)
         effects: list[dict[str, Any]] = []
         if record.state != "stopped":
             effects.append({"action": "stop_service", "detail": service})
@@ -406,6 +423,7 @@ def _plan_lifecycle(
         if record is None:
             raise WorkerError(ErrorCode.SERVICE_NOT_INSTALLED, "The service is not installed for this instance.", exit_code=2)
         _assert_identity(fields, record, system=ctx.system)
+        _require_install_complete(fields)
         effects = [] if record.start_type == "auto" else [{"action": "set_start_type_auto", "detail": service}]
         return plan_result("run enable", resolved.instance_key, effects, ["windows_x64", "elevated"], extra={"service": service, "would_change": bool(effects), "observed_start_type": record.start_type})
     if subcommand == "uninstall":
@@ -422,6 +440,7 @@ def _plan_lifecycle(
             raise WorkerError(ErrorCode.SERVICE_NOT_INSTALLED, "The service is not installed for this instance.", exit_code=2)
         identity_fields = {k: v for k, v in fields.items() if k != "service_account"}
         validate_ownership(record, identity_fields, system=ctx.system)
+        _require_install_complete(fields)
         config_account = fields.get("service_account")
         account = args.get("account") or record.account or config_account
         if not account:
@@ -471,11 +490,13 @@ def op_run(ctx: OperationContext, subcommand: str | None, args: dict[str, Any]) 
         "python_class": config.service.python_class or instance_service_class_string(config),
         "image_path": config.service.image_path,
         "service_account": config.service.account,
+        "setup_phase": config.setup_phase,
     }
     if subcommand == "start":
         if record is None:
             raise WorkerError(ErrorCode.SERVICE_NOT_INSTALLED, "The service is not installed for this instance.", exit_code=2)
         _assert_identity(fields, record, system=ctx.system)
+        _require_install_complete(fields)
         if record.start_type == "disabled":
             raise WorkerError(ErrorCode.SERVICE_DISABLED, "Service is disabled; run worker run enable --apply before starting.", exit_code=2)
         if record.state == "running":
@@ -487,6 +508,7 @@ def op_run(ctx: OperationContext, subcommand: str | None, args: dict[str, Any]) 
         if record is None:
             raise WorkerError(ErrorCode.SERVICE_NOT_INSTALLED, "The service is not installed for this instance.", exit_code=2)
         _assert_identity(fields, record, system=ctx.system)
+        _require_install_complete(fields)
         if record.state == "stopped":
             return run_result({"instance": resolved.instance_key, "service": record.name, "state": "stopped", "start_type": record.start_type, "changed": False}, outcome=Outcome.NO_CHANGE, human=f"[ok] {record.name} is already stopped; start type remains {record.start_type}")
         _stop_service(ctx, record.name)
@@ -496,6 +518,7 @@ def op_run(ctx: OperationContext, subcommand: str | None, args: dict[str, Any]) 
         if record is None:
             raise WorkerError(ErrorCode.SERVICE_NOT_INSTALLED, "The service is not installed for this instance.", exit_code=2)
         _assert_identity(fields, record, system=ctx.system)
+        _require_install_complete(fields)
         if record.start_type == "disabled":
             raise WorkerError(ErrorCode.SERVICE_DISABLED, "Service is disabled; run worker run enable --apply before starting.", exit_code=2)
         if record.state != "stopped":
@@ -507,6 +530,7 @@ def op_run(ctx: OperationContext, subcommand: str | None, args: dict[str, Any]) 
         if record is None:
             raise WorkerError(ErrorCode.SERVICE_NOT_INSTALLED, "The service is not installed for this instance.", exit_code=2)
         _assert_identity(fields, record, system=ctx.system)
+        _require_install_complete(fields)
         changed = False
         if record.start_type == "disabled" and record.state == "stopped":
             return run_result({"instance": resolved.instance_key, "service": record.name, "state": "stopped", "start_type": "disabled", "changed": False}, outcome=Outcome.NO_CHANGE, human=f"[ok] {record.name} is already stopped and disabled")
@@ -540,6 +564,7 @@ def op_run(ctx: OperationContext, subcommand: str | None, args: dict[str, Any]) 
         if record is None:
             raise WorkerError(ErrorCode.SERVICE_NOT_INSTALLED, "The service is not installed for this instance.", exit_code=2)
         _assert_identity(fields, record, system=ctx.system)
+        _require_install_complete(fields)
         if record.start_type == "auto":
             return run_result({"instance": resolved.instance_key, "service": record.name, "state": record.state, "start_type": "auto", "changed": False}, outcome=Outcome.NO_CHANGE, human=f"[ok] {record.name} already has automatic start")
         try:
@@ -566,6 +591,7 @@ def op_run(ctx: OperationContext, subcommand: str | None, args: dict[str, Any]) 
             raise WorkerError(ErrorCode.SERVICE_NOT_INSTALLED, "The service is not installed for this instance.", exit_code=2)
         identity_fields = {k: v for k, v in fields.items() if k != "service_account"}
         validate_ownership(record, identity_fields, system=ctx.system)
+        _require_install_complete(fields)
         store = store_for(ctx, resolved.instance_dir, with_protector=True)
         reconciled = False
         if config.service.account and config.service.account.lower() != record.account.lower():
