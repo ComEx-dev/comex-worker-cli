@@ -339,25 +339,25 @@ Steps:
 | `worker run` | Ensure the selected instance's service is installed, then start it if stopped and wait up to 30 s for `SERVICE_RUNNING`; already running = exit 0. |
 | `worker run install` | Register only; requires config, worker id, `credentials.bin` and valid config. If absent, `--account` is required and its password is prompted once. Service auto-start, recovery 5/15/60 s, ACLs applied. |
 | `worker run start` | Start an installed service and wait up to 30 s; on timeout exit 1 with log tail and `sc.exe query` hint. |
-| `worker run stop` | Stop and wait up to 30 s for `SERVICE_STOPPED`; start type remains automatic, so it returns at reboot unless `disable` is used. |
+| `worker run stop` | Stop and wait up to 30 s for `SERVICE_STOPPED`; start type remains automatic, so it returns at reboot unless `disable` is used, and an already queued SCM recovery restart is not cancelled. |
 | `worker run restart` | Stop, then start; requires installed service. |
 | `worker run status` | Print instance, installed, state, start type, account, worker id, credential presence and log path; exit 0 only when `SERVICE_RUNNING`. |
 | `worker run status --all` | Read-only SCM inventory by reserved service-name prefix; see §5.5. |
-| `worker run disable` | Stop selected service (30 s), then set only its start type to disabled. Stop timeout = exit 1 and start type unchanged. Uninstalled service = exit 2; already stopped+disabled = no-op, exit 0. |
+| `worker run disable` | Stop selected service (30 s), then set only its start type to disabled. Stop timeout = exit 1, start type unchanged and actual final state reported. Uninstalled service = exit 2; already stopped+disabled = no-op, exit 0. |
 | `worker run enable` | Restore only the selected service's automatic start type; do not start it. Uninstalled service = exit 2; already automatic = no-op, exit 0. |
 | `worker run logs` | Tail `<instance dir>\logs\worker.log` (default 50 lines); `--follow` until Ctrl+C; missing log = exit 1. |
 | `worker run uninstall` | Stop if running, then remove only that SCM registration; keep files, config and credentials. Absent service = no-op, exit 0. |
 
 Every subcommand except `status --all` targets exactly one instance. The selected instance must be initialized; there is no fallback to another instance or to the default when the default is absent (exit 2).
 
-**Service mismatch:** an existing service with a different image path, class string or account causes exit 1 with the mismatch named and no change; the operator must `worker run uninstall` then reinstall.
+**Service mismatch:** an existing owned service with a different image path, class string or account causes exit 1 with the mismatch named and no change for `run`/`install`/`start`/`stop`/`restart`/`disable`/`enable`; the operator must `worker run uninstall` then reinstall (`rotate-account` reconciles account drift). A service with a missing or mismatched ownership `install_id` is `E_SERVICE_OWNERSHIP_UNKNOWN` for every mutation; `--force` never takes ownership. **Canonical lifecycle contract:** the state transition table, ownership/disabled/repair rules, timeout final-state reporting and failure policy live in `docs/LIFECYCLE.md`; this section is the original design summary and defers to it.
 
 ### 5.5 Inventory: `worker run status --all` — design (A19–A23)
 
 - Enumerates local SCM services whose name starts with `ComexConductorWorker` — the default service and `ComexConductorWorker-<instance>` (A20) — without requiring an instance config.
 - Output includes each service name, instance, state, start type and worker id when its instance config resolves under `--root` (else `unknown`), plus totals: workers, running, stopped, disabled.
 - Read-only; no elevation required.
-- Exit 0 only when at least one matching service exists and every one is `SERVICE_RUNNING`; otherwise exit 1.
+- Default `--policy strict` exits 0 only when at least one matching service exists, SCM visibility is complete and every observed service is `SERVICE_RUNNING`; `--policy desired` also accepts intentionally disabled stopped services (`docs/LIFECYCLE.md` §Inventory policies). Inventory never certifies health.
 - This counts service processes, not authenticated poll health. A manually created or renamed service outside the reserved prefix is not counted (A23).
 
 ### 5.6 `worker docker` — design (A11)
@@ -405,7 +405,7 @@ There is no worker registration, listing or unregistration route on the worker g
 | `worker auth` | Revalidates and atomically replaces `credentials.bin`; identical id/password rewrites nothing; changed id marks the running service as needing `worker run restart`. |
 | `worker run` | Installed matching service → no re-registration; running → exit 0; stopped → starts; mismatched account/path → exit 1 with no change. |
 | `worker run install` | Matching service → unchanged, exit 0. |
-| `worker run start/stop/restart/disable/enable/uninstall` | Already in target state → no-op, exit 0. |
+| `worker run start/stop/restart/disable/enable/uninstall` | Already in target state → no-op, exit 0; starting a disabled service requires `enable` first (`E_SERVICE_DISABLED`, exit 2); rules in `docs/LIFECYCLE.md`. |
 | `worker run status --all` | Read-only, repeatable. |
 | `worker docker` | Always read-only. |
 
@@ -423,7 +423,7 @@ worker run --instance win-sql-02 --account "CORP\svc-conductor-worker"
 worker run status --all
 ```
 
-- `status --all` shows all services with the reserved prefix and totals, e.g. 2 workers / 2 running. Exit 0 only if every matching service is running.
+- `status --all` shows observed reserved-prefix services, totals, counts and policies; default strict exits 0 only when every observed service is running, desired accepts intentionally disabled stopped services (`docs/LIFECYCLE.md`).
 - Disable one durable without touching the others:
 
 ```powershell
@@ -445,9 +445,9 @@ worker run start --instance win-sql-02
 
 ### 6.5 Stop, failure and health semantics
 
-- **Stop is temporary.** `worker run stop` waits up to 30 s and leaves start type automatic, so a reboot brings the service back. Use `disable` for a durable local off switch.
+- **Stop is temporary.** `worker run stop` waits up to 30 s and leaves start type automatic, so a reboot brings the service back; it does not cancel an already queued SCM recovery restart, so stop alone may leave a restart pending. Use `disable` for a durable local off switch.
 - **Stop/disconnect loses in-flight work.** A task interrupted by `stop`, `disable` or a service crash is not completed by the CLI; it is left to Conductor's 75 s response timeout and `retryCount: 1` (V task definition; A14).
-- **Timeout behavior.** Start/stop/restart/disable waits are 30 s; on timeout exit 1 with recent log lines/state, no retry loop. `disable` leaves start type unchanged if its stop times out. `status --all` prints the table and totals, and exits 1 if no matching service exists or any is not running.
+- **Timeout behavior.** Start/stop/restart/disable waits are 30 s; on timeout exit 1 with recent log lines/state, no retry loop. `disable` leaves start type unchanged if its stop times out and reports the actual final state. `status --all` prints the table, totals and policy results and exits 1 unless the selected policy passes (`docs/LIFECYCLE.md`).
 - **Health is more than SCM state.** `SERVICE_RUNNING` does not prove gateway auth. A bad credential yields 401 responses and SDK backoff. Check authenticated poll/update entries on the gateway, task completion on the worker id in the admin UI, and the documented monitoring signals (last successful poll, oldest waiting task, repeated 401/403/5xx, missing completions, retry counts) (V deployment/monitoring guidance).
 - **Failure summary:**
 
@@ -463,7 +463,7 @@ worker run start --instance win-sql-02
 | Existing service mismatch | 1; names mismatch; no change; uninstall then reinstall |
 | Uninitialized selected instance | 2; no cross-instance fallback |
 | `disable`/`enable` on uninstalled service | 2; no change |
-| `disable` stop timeout | 1; start type unchanged |
+| `disable` stop timeout | 1; start type unchanged; actual final state reported |
 | Service start/stop timeout | 1; recent logs/state; no loop |
 | Worker child exits | wrapper logs and exits non-zero; SCM recovery 5/15/60 s |
 | Docker check FAIL | `worker docker` exits 1; worker unaffected |
